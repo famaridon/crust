@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: four-bridge
+    steps:
+      - name: Checkout du dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer la toolchain Rust stable (rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: four-bridge
+
+      - name: Vérifier le formatage (cargo fmt)
+        run: cargo fmt --check
+
+      - name: Linter (cargo clippy)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests (cargo test)
+        run: cargo test
+
+  docker:
+    name: Docker (build de vérification)
+    needs: rust
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout du dépôt
+        uses: actions/checkout@v4
+
+      - name: Mettre en place Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Construire l'image (sans push)
+        uses: docker/build-push-action@v6
+        with:
+          context: four-bridge
+          load: true
+          tags: four-bridge:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=min

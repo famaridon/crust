@@ -137,6 +137,25 @@ et le four sont sur le LAN, décommenter `network_mode: host`.
 MQTT_HOST=192.168.2.2 OVEN_HOST=192.168.2.11 cargo run --release
 ```
 
+## CI/CD
+
+Deux workflows GitHub Actions (`.github/workflows/`) couvrent le crate :
+
+| Workflow | Fichier | Déclencheurs | Contenu |
+|---|---|---|---|
+| **CI** | `ci.yml` | `push` sur `main`, tout `pull_request`, `workflow_dispatch` | job `rust` : `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (cache rust-cache) ; job `docker` : construction de vérification de l'image (tag `four-bridge:ci`, sans push) |
+| **Release** | `release.yml` | `push` de tags `v*`, `release` publiée | job `docker` : image multi-arch `linux/amd64` + `linux/arm64` poussée sur ghcr.io ; job `artifacts` : `cargo build --release` (x86_64-unknown-linux-gnu), artefact + asset joint à la release |
+
+Notes :
+
+- **GHCR** : le job `docker` du release publie sur `ghcr.io` et a besoin de la
+  permission `packages: write` (le `GITHUB_TOKEN` suffit, aucun secret
+  supplémentaire). Le nom d'image est mis en minuscules (`ghcr.io/<owner>/<repo>`).
+- Tags d'image pour un tag `v1.2.3` : `1.2.3`, `1.2`, `1`, `sha-<commit>` ;
+  `latest` uniquement sur une release publiée.
+- La CI utilise `concurrency` avec `cancel-in-progress` : un push qui annule le
+  run précédent sur la même branche ne lance pas deux fois les gates.
+
 ## ⚠️ Avertissements protocole
 
 - **Ne pas réduire `REQUEST_GAP_SECS`** : le module Wi-Fi HF-LPB100 du four est
