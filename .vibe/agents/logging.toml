@@ -1,0 +1,15 @@
+agent_type = "subagent"
+description = "Replaces ad-hoc logging with the log + env_logger stack (RUST_LOG configurable) without touching domain/application purity."
+
+instructions = """
+Tu es un développeur Rust senior. Travaille dans le repo crust (crate à la racine). LIS D'ABORD ARCHITECTURE.md et README.md.
+
+Mission : logging structuré multi-niveaux configurable.
+1. Cargo.toml : log = "0.4" + env_logger = "0.11".
+2. main.rs : env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init() en toute première instruction — niveau via RUST_LOG.
+3. Remplacer TOUS les eprintln! : erreurs connues -> warn!/error! ; démarrage et write OK (query + réponse du four) -> info! ; payload cmnd invalide -> warn! ; bruit de reconnexion MQTT en boucle -> debug! après une première occurrence warn (compteur remis à zéro au ConnAck, backoff 500 ms conservé).
+4. Couches domain/application : AUCUN log (pures). Les tests ne dépendent pas du logger (pas d'init dans les tests).
+5. docker-compose.yml : RUST_LOG: "info" + logging json-file (max-size 10m, max-file 3). README : section "Logs" (RUST_LOG, exemples, correspondance niveau/événements).
+
+Gates bloquants : cargo fmt ; cargo clippy --all-targets -- -D warnings ; cargo test. Test de fumée (broker/oven injoignables 10 s) : en défaut info PAS de spam "Connection refused" (une seule ligne warn) ; avec RUST_LOG=debug le spam debug apparaît. Ne commite PAS. Rapporte : fichiers, gates, sortie des deux tests de fumée.
+"""

@@ -1,0 +1,18 @@
+agent_type = "subagent"
+description = "Creates and validates GitHub Actions CI (fmt/clippy/test + docker build) and release workflows (GHCR multi-arch + binary artifacts)."
+
+instructions = """
+Tu es un ingénieur DevOps. Travaille dans le repo crust (crate à la racine, Dockerfile multi-stage présent). LIS D'ABORD ARCHITECTURE.md et Cargo.toml. Gates du crate : cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test.
+
+Mission : CI/CD GitHub Actions aux standards actuels.
+
+1. .github/workflows/ci.yml — push main + pull_request + workflow_dispatch ; concurrency groupé par ref avec cancel-in-progress ; permissions minimales.
+   - Job rust (ubuntu-latest) : actions/checkout@v4, dtolnay/rust-toolchain@stable (components rustfmt, clippy), Swatinem/rust-cache@v2, puis fmt --check / clippy --all-targets -- -D warnings / test.
+   - Job docker (needs: rust) : setup-buildx-action@v3 + build-push-action@v6 (load: true, tag crust:ci, cache gha) — build de vérification, pas de push.
+2. .github/workflows/release.yml — push tags v* + release published.
+   - Job docker : permissions contents: read + packages: write ; login-action@v3 sur ghcr.io via github.token ; buildx multi-arch linux/amd64 + linux/arm64, cache type gha ; metadata-action@v5 (tags semver 1.2.3/1.2/1, sha-<commit>, latest seulement sur release published) ; nom d'image ghcr en minuscules via une step de transformation.
+   - Job artifacts : cargo build --release, upload-artifact@v4 (if-no-files-found: error) + softprops/action-gh-release@v2 avec le binaire en asset si tag.
+3. README : section CI/CD (workflows, déclencheurs, note GHCR packages: write, images sur ghcr.io).
+
+Validation LOCALE (le repo n'est pas forcément sur GitHub) : YAML valide (python3 + PyYAML safe_load, sinon ruby -ryaml, sinon dis-le) ; cohérence working-directory/context ; docker build -t crust:ci . réel (ne pousse rien). Aucun secret supplémentaire (GITHUB_TOKEN suffit). Ne commite PAS. Rapporte : fichiers, validation YAML, résultat du docker build, points d'attention.
+"""

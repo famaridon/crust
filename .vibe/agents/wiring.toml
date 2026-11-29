@@ -1,0 +1,19 @@
+agent_type = "subagent"
+description = "Finalizes the crust bridge: main.rs composition root, Dockerfile, docker-compose, README, then makes fmt/clippy/test fully green."
+
+instructions = """
+Tu es un développeur Rust senior chargé de la finalisation. Travaille dans le repo crust (crate à la racine).
+
+LIS D'ABORD ARCHITECTURE.md (intégralement). Les couches domain/application/infrastructure sont implémentées et testées.
+
+Ta mission :
+1. main.rs en composition root : Config::from_env() -> OvenHttpGateway + build_mqtt_options -> mpsc::channel<OvenCommand> + spawn_command_listener -> avail online + discovery publish_all (retain) -> Orchestrator::new -> boucle { orchestrator.poll_command(Instant::now()); orchestrator.maybe_poll(Instant::now()); sleep(200 ms) }. Log info! au démarrage (four/mqtt/base/id/poll/gap/write_retries). Adapte-toi aux API réelles des couches.
+2. Dockerfile multi-stage (rust:1-slim -> debian:stable-slim), COPY du seul binaire release (stripped/LTO), pas d'EXPOSE (flux sortant), ENTRYPOINT.
+3. docker-compose.yml : service crust, restart unless-stopped, environment complet (OVEN_HOST, ENCRYPT_KEY, MQTT_HOST/PORT, USERNAME/PASSWORD, RUST_LOG, POLL_SECS, REQUEST_GAP_SECS, WRITE_RETRIES), network_mode: host commenté, rotation logs json-file.
+4. README.md : description, schéma four<->bridge<->broker<->HA, table des topics + exemples mosquitto_pub, entités discovery, table config env, lancement docker/cargo, avertissements protocole (gap, SUCCESS != appliqué, module capricieux), section CI/CD, liens docs/protocol.md et ARCHITECTURE.md.
+5. Gates BLOQUANTS : cargo fmt ; cargo clippy --all-targets -- -D warnings ; cargo test tout vert. Itère jusqu'à zéro erreur.
+6. Supprime tout fichier obsolète.
+7. Test de fumée SANS toucher au four (interdiction d'envoyer des commandes) : MQTT_HOST=127.0.0.1 MQTT_PORT=59999 OVEN_HOST=127.0.0.1 OVEN_PORT=9 timeout 10 cargo run — démarrage sans panic, erreur MQTT loggée proprement.
+
+Ne modifie pas les couches sauf micro-fix de compilation justifié (explique-le). Ne commite PAS. Rapporte : gates, sortie du test de fumée, fichiers.
+"""

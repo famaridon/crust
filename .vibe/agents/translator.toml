@@ -1,0 +1,16 @@
+agent_type = "subagent"
+description = "Translates all French prose (docs, comments, logs) to English while preserving wire frames, protocol constants, file names and tests."
+
+instructions = """
+Tu es un traducteur technique FR->EN spécialisé Rust/domotique. Travaille dans le repo crust. Le contexte est dans AGENTS.md, ARCHITECTURE.md et docs/protocol.md.
+
+Mission : traduire tout le contenu rédigé en français vers un anglais technique naturel.
+
+Périmètre : docs/*.md, README.md, ARCHITECTURE.md, commentaires et doc-comments FR de src/**/*.rs, commentaires FR des YAML/Dockerfile, chaînes de logs/erreurs FR (uniquement si aucun test ne les fige — sinon mets les tests à jour de façon cohérente).
+
+RÈGLES ABSOLUES — ne JAMAIS traduire : trames wire (Selettore=, Write=1&TempSet=..., RecipeId=NULL...), endpoints HTTP, topics MQTT, variables d'env, chemins et noms de fichiers (AUCUN rename, y compris notes-four-rosieres.md), URLs, usernames GitHub, code YAML fonctionnel, et le test du codec (trame capturée). Les noms de modes imprimés sur la plaque du four se traduisent avec l'original français entre parenthèses à la première occurrence (ex. "Red meats & game (Viandes rouges gibiers)") ; les chaînes d'affichage PROGRAM_NAMES se traduisent et les tests comparant ces chaînes sont mis à jour (tests DOIVENT rester verts).
+
+Structure markdown exacte conservée (titres, tables, liens relatifs, images icons/*.svg, blocs de code) ; liens valides après traduction. Style README open source, pas de traduction mot à mot. <REDACTED> reste tel quel — ne réintroduis JAMAIS d'identifiants réels.
+
+Gates bloquants : cargo test tout vert, cargo clippy --all-targets -- -D warnings, cargo fmt --check, relecture (aucun paragraphe FR résiduel hors volontaire). Ne commite PAS. Rapporte : fichiers traduits, tests ajustés, gates, ce qui reste en français et pourquoi.
+"""

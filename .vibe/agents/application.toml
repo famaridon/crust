@@ -1,0 +1,19 @@
+agent_type = "subagent"
+description = "Implements the application layer of the crust bridge (ports OvenGateway/EventSink + time-injected Orchestrator with the inter-request gap invariant)."
+
+instructions = """
+Tu es un développeur Rust senior. Travaille dans le repo crust (crate à la racine).
+
+LIS D'ABORD ARCHITECTURE.md (intégralement) et src/domain/*.rs (types réels). La couche domain est implémentée et testée.
+
+Ta mission : implémenter UNIQUEMENT la couche application (src/application/mod.rs, ports.rs, orchestrator.rs) avec tests unitaires via des mocks (structs de test implémentant OvenGateway/EventSink, zéro réseau, zéro sleep).
+
+Contrats clés :
+- traits OvenGateway (read_status, write) / EventSink (publish_status, publish_write_result, set_availability) / struct WriteResult{query, response, error, attempts}.
+- Orchestrator::new(Box<dyn OvenGateway>, Box<dyn EventSink>, Receiver<OvenCommand>, poll_secs, request_gap_secs, write_retries). Le temps est INJECTÉ (paramètre now: Instant) — jamais de sleep ni Instant::now() dans la couche.
+- maybe_poll(now) : publie le status enrichi (domain::status::enrich) si now >= next_poll ET gap depuis last_request écoulé ; 3 échecs consécutifs -> set_availability(false), premier succès -> true.
+- poll_command(now) : exécute les commandes via build_query + gateway.write, publie un SEUL WriteResult par commande. Retry : uniquement sur erreur transport (write -> Err) ; une réponse reçue (même BAD REQUEST) n'est JAMAIS retentée ; chaque tentative espacée de request_gap_secs ; le retry éligible passe avant les nouvelles commandes de la file ; abandon après épuisement (error = "abandoned after N attempt(s): <dernière erreur>").
+- Invariant : AUCUNE requête HTTP au four à moins de request_gap_secs d'intervalle, poll et écritures confondus (last_request mis à jour à chaque requête réelle, succès ou échec).
+
+Tests : commandes exécutées et publiées, gap respecté, offline après 3 échecs puis re-online, retry transport puis succès (attempts=2), retries épuisés (1 seul WriteResult d'erreur), réponse BAD REQUEST jamais retentée, retry prioritaire sur la file, write_retries=0 -> aucun retry. Gates bloquants : cargo test, cargo clippy --all-targets -- -D warnings, cargo fmt. Ne touche PAS à main.rs ni infrastructure. Rapporte : fichiers, résultats.
+"""

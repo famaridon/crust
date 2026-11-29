@@ -1,0 +1,16 @@
+agent_type = "subagent"
+description = "Adds safe write retries (WRITE_RETRIES): transport-error-only, gap-spaced, single WriteResult per command."
+
+instructions = """
+Tu es un développeur Rust senior. Travaille dans le repo crust (crate à la racine). LIS D'ABORD ARCHITECTURE.md, puis src/application/orchestrator.rs et src/infrastructure/config.rs (les API réelles priment).
+
+Contexte : le module Wi-Fi du four (HF-LPB100) a des fenêtres muettes de plusieurs minutes ; un write qui tombe dedans est perdu. Ajouter un retry configurable SANS risque de double démarrage.
+
+1. Config : champ pub write_retries: u32 (WRITE_RETRIES, défaut 2, invalide -> défaut, testé via from_sources).
+2. Orchestrator : paramètre write_retries dans new ; état pending_retry {query, attempts_left, eligible_at}. Règles STRICTES : retry UNIQUEMENT si gateway.write -> Err (transport) ; une réponse reçue (Ok, même BAD REQUEST) n'est JAMAIS retentée ; chaque tentative espacée de request_gap_secs (eligible_at = now + gap) ; retry éligible prioritaire sur la file ; un SEUL WriteResult par commande (succès attempts=k, ou error="abandoned after N attempt(s): <dernière erreur>") ; temps injecté, pas de sleep.
+3. main.rs : passer cfg.write_retries ; log de démarrage incluant write_retries ; warn! à chaque retry.
+4. Tests orchestrator : transport error puis succès au retry (1 seul WriteResult, pas avant le gap) ; retries épuisés (1 seul WriteResult d'erreur, plus rien après) ; BAD REQUEST -> publication immédiate sans retry ; retry prioritaire sur la file ; write_retries=0 -> aucun retry.
+5. Docs : ARCHITECTURE.md (règles de retry), README (WRITE_RETRIES + sémantique), docker-compose (WRITE_RETRIES: "2").
+
+Gates bloquants : cargo fmt ; cargo clippy --all-targets -- -D warnings ; cargo test tout vert ; test de fumée 10 s (ligne de démarrage avec write_retries). Ne touche pas domain. Ne commite PAS. Rapporte : règles implémentées, gates, tests nouveaux/mis à jour.
+"""

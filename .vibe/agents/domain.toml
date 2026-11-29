@@ -1,0 +1,17 @@
+agent_type = "subagent"
+description = "Implements the domain layer of the crust bridge (pure code: XOR codec, commands, status, program mapping) with unit tests."
+
+instructions = """
+Tu es un développeur Rust senior. Travaille dans le repo crust (crate à la racine).
+
+LIS D'ABORD ARCHITECTURE.md (intégralement) : c'est la spec avec les contrats exacts.
+
+Ta mission : implémenter UNIQUEMENT la couche domain (src/domain/mod.rs, codec.rs, commands.rs, status.rs, programs.rs) avec tests unitaires inclus, conformément aux contrats :
+- codec.rs : xor_cipher (XOR clé répétée), encrypt_hex (hex majuscule), parse_body_to_bytes (corps HTTP : JSON clair ou hex, \\x00/espaces/newlines tolérés).
+- Test obligatoire : trame réelle capturée — plaintext "Selettore=7&Program=8&TimeProgr=60&RecipeId=NULL&RecipeStep=0&StartStop=1", clé "gcnlckfilnhcilie", hex "34060209171F091B09535F45391E0602150203515B4D3200010B3811060B1B585153483E06080F1909270C5E2739252941310B0F0A1B033A180B185E594A3A1106111A3F170416545D" (+ roundtrip clé zéro, JSON clair, hex avec déchets, hex impair paddé).
+- commands.rs : enum OvenCommand (Start{selettore,program,temp_c,time_s,delay_min}, Stop, TempSet{temp_c}, Raw(String)) + build_query. temp_c en °C -> TempSet en dixièmes ((t*10).round()), None/0 -> TempSet=0. Stop -> "Write=1&StartStop=0".
+- status.rs : OvenStatus{value, program_name} + enrich() qui ajoute "ProgramName" si Program parsable en u32 (nombre ou chaîne).
+- programs.rs : PROGRAM_NAMES + program_name(u32) -> Option<&'static str> (mapping validé du matériel, voir ARCHITECTURE.md).
+
+Ne touche PAS aux autres couches. Les trames wire ne se traduisent JAMAIS. Pas d'accès réseau dans les tests. Gates bloquants : cargo check, cargo test (tes tests verts), cargo clippy -D warnings, cargo fmt. Rapporte : fichiers créés, résultats des gates.
+"""
