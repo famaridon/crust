@@ -6,14 +6,14 @@
 //! Wi-Fi du four. La boucle principale ne fait que réveiller l'orchestrateur :
 //! tout le timing réel est de son ressort (temps injecté `Instant::now()`).
 
-use four_bridge::application::orchestrator::Orchestrator;
-use four_bridge::application::ports::EventSink;
-use four_bridge::infrastructure::config::Config;
-use four_bridge::infrastructure::discovery::Discovery;
-use four_bridge::infrastructure::mqtt::{
+use crust::application::orchestrator::Orchestrator;
+use crust::application::ports::EventSink;
+use crust::infrastructure::config::Config;
+use crust::infrastructure::discovery::Discovery;
+use crust::infrastructure::mqtt::{
     build_mqtt_options, spawn_command_listener, MqttEventSink, MqttTopics,
 };
-use four_bridge::infrastructure::oven_http::OvenHttpGateway;
+use crust::infrastructure::oven_http::OvenHttpGateway;
 use rumqttc::Client;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     if let Err(e) = run() {
-        log::error!("four-bridge : erreur fatale : {e:#}");
+        log::error!("crust : erreur fatale : {e:#}");
         std::process::exit(1);
     }
 }
@@ -51,7 +51,7 @@ fn run() -> anyhow::Result<()> {
     let sink = Box::new(MqttEventSink::new(client.clone(), topics.clone()));
 
     // Thread d'écoute MQTT : cmnd/# -> canal de commandes (jamais de HTTP ici).
-    let (tx, rx) = mpsc::channel::<four_bridge::domain::commands::OvenCommand>();
+    let (tx, rx) = mpsc::channel::<crust::domain::commands::OvenCommand>();
     let _listener = spawn_command_listener(connection, client.clone(), topics.clone(), tx);
 
     // Annonce de présence + découverte Home Assistant (retain).
@@ -68,7 +68,7 @@ fn run() -> anyhow::Result<()> {
     );
 
     log::info!(
-        "four-bridge démarré : four={}:{} mqtt={}:{} base={} id={} poll={}s gap={}s write_retries={}",
+        "crust démarré : four={}:{} mqtt={}:{} base={} id={} poll={}s gap={}s write_retries={}",
         cfg.oven_host,
         cfg.oven_port,
         cfg.mqtt_host,

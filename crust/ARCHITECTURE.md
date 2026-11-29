@@ -1,4 +1,4 @@
-# four-bridge — Architecture (clean architecture, Rust)
+# crust — Architecture (clean architecture, Rust)
 
 Bridge MQTT ↔ API locale Candy simply-Fi pour le four Rosières RFZ7970IN-E (IP 192.168.2.11,
 clé XOR `0000000000000000`, module HF-LPB100 capricieux : **toutes** les requêtes HTTP au four
@@ -156,7 +156,7 @@ REQUEST_GAP_SECS=15, HTTP_TIMEOUT_SECS=10, WRITE_RETRIES=2.
 `/http-write.json?encrypted=1&data=<hex>` → parse_body_to_bytes → String trim. Timeout via ureq Agent.
 
 ### main.rs (composition root)
-1. Config::from_env, MqttOptions (client-id `four-bridge-<id>`, keepalive 30 s, LWT avail offline).
+1. Config::from_env, MqttOptions (client-id `crust-<id>`, keepalive 30 s, LWT avail offline).
 2. mpsc::channel::<OvenCommand>, Client rumqttc ; thread connection-events : abonnement `cmnd/#`,
    forwarding Publish → OvenCommand dans le channel ; annonce avail online + discovery (retain).
 3. Boucle : `loop { sink_drain; orchestrator.poll_command(Instant::now()); orchestrator.maybe_poll(Instant::now()); sleep(200 ms) }`.

@@ -1,4 +1,4 @@
-//! Bibliothèque four-bridge : domain, application, infrastructure.
+//! Bibliothèque crust : domain, application, infrastructure.
 //!
 //! Permet de compiler/tester les couches indépendamment du binaire `main.rs`
 //! (composition root) pendant l'implémentation parallèle des couches.

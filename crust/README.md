@@ -1,4 +1,4 @@
-# four-bridge
+# crust
 
 Bridge MQTT ↔ API locale Candy simply-Fi pour le four **Rosières RFZ7970IN-E**
 (module Wi-Fi HF-LPB100, chiffrement XOR simply-Fi).
@@ -15,7 +15,7 @@ endpoints, pièges) est documenté dans [`../protocol.md`](../protocol.md).
 
 ```
 ┌──────────────┐  HTTP (XOR simply-Fi)  ┌─────────────┐   MQTT   ┌──────────┐      ┌────────────────┐
-│ Four Rosières│◄──────────────────────►│  four-bridge │◄────────►│  Broker  │◄────►│ Home Assistant │
+│ Four Rosières│◄──────────────────────►│  crust │◄────────►│  Broker  │◄────►│ Home Assistant │
 │  RFZ7970IN-E │  /http-read.json       │   (Rust)     │          │ (Mosquitto)      │  (discovery)   │
 └──────────────┘  /http-write.json      └─────────────┘          └──────────┘      └────────────────┘
                  192.168.2.11:80                    1883
@@ -102,7 +102,7 @@ cargo run
 RUST_LOG=debug cargo run
 
 # Uniquement ce crate
-RUST_LOG=four_bridge=debug cargo run
+RUST_LOG=crust=debug cargo run
 
 # Silencieux (erreurs seules)
 RUST_LOG=error cargo run
@@ -143,7 +143,7 @@ Deux workflows GitHub Actions (`.github/workflows/`) couvrent le crate :
 
 | Workflow | Fichier | Déclencheurs | Contenu |
 |---|---|---|---|
-| **CI** | `ci.yml` | `push` sur `main`, tout `pull_request`, `workflow_dispatch` | job `rust` : `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (cache rust-cache) ; job `docker` : construction de vérification de l'image (tag `four-bridge:ci`, sans push) |
+| **CI** | `ci.yml` | `push` sur `main`, tout `pull_request`, `workflow_dispatch` | job `rust` : `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (cache rust-cache) ; job `docker` : construction de vérification de l'image (tag `crust:ci`, sans push) |
 | **Release** | `release.yml` | `push` de tags `v*`, `release` publiée | job `docker` : image multi-arch `linux/amd64` + `linux/arm64` poussée sur ghcr.io ; job `artifacts` : `cargo build --release` (x86_64-unknown-linux-gnu), artefact + asset joint à la release |
 
 Notes :

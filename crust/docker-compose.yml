@@ -1,7 +1,7 @@
 services:
-  four-bridge:
+  crust:
     build: .
-    image: four-bridge
+    image: crust
     restart: unless-stopped
     environment:
       # Four (API locale simply-Fi)

@@ -31,7 +31,7 @@ impl MqttTopics {
     }
 }
 
-/// MqttOptions selon la spec : client-id `four-bridge-<device_id>`, keepalive 30 s,
+/// MqttOptions selon la spec : client-id `crust-<device_id>`, keepalive 30 s,
 /// LWT sur `<base>/<id>/avail` (offline, retain), identifiants si fournis.
 pub fn build_mqtt_options(
     host: &str,
@@ -41,7 +41,7 @@ pub fn build_mqtt_options(
     password: Option<&str>,
     topics: &MqttTopics,
 ) -> MqttOptions {
-    let mut opts = MqttOptions::new(format!("four-bridge-{device_id}"), host, port);
+    let mut opts = MqttOptions::new(format!("crust-{device_id}"), host, port);
     opts.set_keep_alive(Duration::from_secs(30));
     opts.set_last_will(LastWill::new(
         topics.avail.clone(),
@@ -245,7 +245,7 @@ mod tests {
             Some("secret"),
             &topics,
         );
-        assert_eq!(opts.client_id(), "four-bridge-oven");
+        assert_eq!(opts.client_id(), "crust-oven");
         assert_eq!(opts.broker_address(), ("127.0.0.1".to_string(), 1883));
         assert_eq!(opts.keep_alive(), Duration::from_secs(30));
         let will = opts.last_will().expect("LWT configuré");

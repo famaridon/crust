@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: four-bridge
+        working-directory: crust
     steps:
       - name: Checkout du dépôt
         uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: four-bridge
+          workspaces: crust
 
       - name: Vérifier le formatage (cargo fmt)
         run: cargo fmt --check
@@ -57,8 +57,8 @@ jobs:
       - name: Construire l'image (sans push)
         uses: docker/build-push-action@v6
         with:
-          context: four-bridge
+          context: crust
           load: true
-          tags: four-bridge:ci
+          tags: crust:ci
           cache-from: type=gha
           cache-to: type=gha,mode=min

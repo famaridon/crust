@@ -8,8 +8,8 @@ RUN cargo build --release
 
 # --- Étape de runtime : image minimale, binaire seul ---
 FROM debian:stable-slim
-COPY --from=build /build/target/release/four-bridge /usr/local/bin/four-bridge
+COPY --from=build /build/target/release/crust /usr/local/bin/crust
 
 # Toutes les communications sont sortantes (HTTP vers le four, MQTT vers le
 # broker) : rien à exposer.
-ENTRYPOINT ["/usr/local/bin/four-bridge"]
+ENTRYPOINT ["/usr/local/bin/crust"]

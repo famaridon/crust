@@ -139,6 +139,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "crust"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "env_logger",
+ "log",
+ "rumqttc",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -207,19 +220,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "four-bridge"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "env_logger",
- "log",
- "rumqttc",
- "serde",
- "serde_json",
- "ureq",
 ]
 
 [[package]]
