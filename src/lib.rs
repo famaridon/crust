@@ -1,7 +1,7 @@
-//! Bibliothèque crust : domain, application, infrastructure.
+//! crust library: domain, application, infrastructure.
 //!
-//! Permet de compiler/tester les couches indépendamment du binaire `main.rs`
-//! (composition root) pendant l'implémentation parallèle des couches.
+//! Lets the layers be compiled/tested independently of the `main.rs` binary
+//! (composition root) while the layers are implemented in parallel.
 
 pub mod application;
 pub mod domain;

@@ -1,8 +1,8 @@
-//! Annonces MQTT discovery Home Assistant (publiées avec retain).
+//! Home Assistant MQTT discovery announcements (published with retain).
 //!
-//! Toutes les entités lisent un seul topic d'état (`<base>/<id>/status`, JSON
-//! complet du four) via des `value_template`, et partagent le topic de
-//! disponibilité `<base>/<id>/avail`.
+//! All entities read a single state topic (`<base>/<id>/status`, full
+//! JSON of the oven) through `value_template`s, and share the
+//! availability topic `<base>/<id>/avail`.
 
 use rumqttc::{Client, QoS};
 use serde_json::{json, Value};
@@ -22,7 +22,11 @@ impl Discovery {
         }
     }
 
-    /// Carte "device" commune à toutes les entités (pur, testé).
+    /// "device" block shared by all entities (pure, tested).
+    ///
+    /// Entity and device names below are kept in French on purpose: they are
+    /// Home Assistant display labels, and the panel labels of this appliance are
+    /// French (see the PROGRAM_NAMES doc comment in src/domain/programs.rs).
     pub fn device(&self) -> Value {
         json!({
             "identifiers": [format!("four_{}", self.device_id)],
@@ -32,7 +36,7 @@ impl Discovery {
         })
     }
 
-    /// Topic de config HA pour un composant ("sensor", "button"...) et une entité.
+    /// HA config topic for a component ("sensor", "button"...) and an entity.
     pub fn config_topic(&self, component: &str, entity: &str) -> String {
         format!(
             "{}/{}/four_{}/{}/config",
@@ -40,8 +44,8 @@ impl Discovery {
         )
     }
 
-    /// Payload de config d'un capteur (pur, testé) : state_topic sur le JSON de
-    /// status, value_template, availability_topic, unique_id, device.
+    /// Sensor config payload (pure, tested): state_topic on the status
+    /// JSON, value_template, availability_topic, unique_id, device.
     pub fn sensor_payload(&self, entity: &str, name: &str, template: &str, extra: Value) -> Value {
         let mut payload = json!({
             "name": name,
@@ -59,7 +63,7 @@ impl Discovery {
         payload
     }
 
-    /// Payload du bouton Stop (pur, testé).
+    /// Stop button payload (pure, tested).
     pub fn stop_button_payload(&self) -> Value {
         json!({
             "name": "Stop",
@@ -71,8 +75,8 @@ impl Discovery {
         })
     }
 
-    /// Tous les messages de découverte : (topic de config, payload JSON).
-    /// Pur et testé ; la publication avec retain est dans `publish_all`.
+    /// All discovery messages: (config topic, JSON payload).
+    /// Pure and tested; publishing with retain lives in `publish_all`.
     pub fn payloads(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = Vec::new();
         let mut sensor = |entity: &str, name: &str, template: &str, extra: Value| {
@@ -151,11 +155,11 @@ impl Discovery {
         out
     }
 
-    /// Publie toutes les entités avec retain.
+    /// Publishes all entities with retain.
     pub fn publish_all(&self, client: &Client) {
         for (topic, payload) in self.payloads() {
             if let Err(e) = client.publish(&topic, QoS::AtLeastOnce, true, payload) {
-                log::warn!("discovery : publication sur {topic} impossible : {e}");
+                log::warn!("discovery: could not publish to {topic}: {e}");
             }
         }
     }
@@ -185,7 +189,7 @@ mod tests {
     #[test]
     fn declares_all_entities_from_spec() {
         let payloads = discovery().payloads();
-        // 10 capteurs + bouton Stop.
+        // 10 sensors + Stop button.
         assert_eq!(payloads.len(), 11);
         let sensors: Vec<&str> = payloads[..10]
             .iter()
@@ -206,7 +210,7 @@ mod tests {
                 "wifi_state"
             ]
         );
-        // Bouton : composant "button".
+        // Button: "button" component.
         assert_eq!(payloads[10].0, "homeassistant/button/four_oven/stop/config");
     }
 
@@ -240,7 +244,7 @@ mod tests {
             .payloads()
             .into_iter()
             .find(|(t, _)| t.ends_with("/sensor/four_oven/remaining_time/config"))
-            .expect("capteur remaining_time");
+            .expect("remaining_time sensor");
         let v: Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(v["unit_of_measurement"], "s");
         assert_eq!(v["device_class"], "duration");
@@ -257,7 +261,7 @@ mod tests {
             .payloads()
             .into_iter()
             .find(|(t, _)| t.ends_with("/sensor/four_oven/delay_start/config"))
-            .expect("capteur delay_start");
+            .expect("delay_start sensor");
         let v: Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(v["unit_of_measurement"], "min");
     }
@@ -296,7 +300,7 @@ mod tests {
         let d = discovery();
         for (topic, payload) in d.payloads() {
             let v: Value =
-                serde_json::from_str(&payload).unwrap_or_else(|e| panic!("{topic} : {e}"));
+                serde_json::from_str(&payload).unwrap_or_else(|e| panic!("{topic}: {e}"));
             assert_eq!(v["device"]["identifiers"][0], "four_oven", "{topic}");
             assert!(v["unique_id"].as_str().unwrap().starts_with("four_oven_"));
             assert_eq!(v["availability_topic"], "four/oven/avail");

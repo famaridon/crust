@@ -1,10 +1,10 @@
-//! Composition root : câblage des trois couches et boucle principale.
+//! Composition root: wiring of the three layers and the main loop.
 //!
-//! Rien de logique ici : la config vient de l'env, le four via HTTP (unique
-//! passerelle), MQTT via rumqttc, et l'orchestrateur sérialise toutes les
-//! requêtes HTTP (poll + commandes) pour respecter le gap imposé par le module
-//! Wi-Fi du four. La boucle principale ne fait que réveiller l'orchestrateur :
-//! tout le timing réel est de son ressort (temps injecté `Instant::now()`).
+//! No logic here: config comes from the env, the oven over HTTP (single
+//! gateway), MQTT via rumqttc, and the orchestrator serializes all HTTP
+//! requests (poll + commands) to respect the gap imposed by the oven's
+//! Wi-Fi module. The main loop only wakes the orchestrator up:
+//! all real timing is its responsibility (injected time `Instant::now()`).
 
 use crust::application::orchestrator::Orchestrator;
 use crust::application::ports::EventSink;
@@ -19,11 +19,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 fn main() {
-    // Première instruction : le niveau se règle via RUST_LOG (défaut info).
+    // First statement: the level is set via RUST_LOG (default info).
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     if let Err(e) = run() {
-        log::error!("crust : erreur fatale : {e:#}");
+        log::error!("crust: fatal error: {e:#}");
         std::process::exit(1);
     }
 }
@@ -50,11 +50,11 @@ fn run() -> anyhow::Result<()> {
     let (client, connection) = Client::new(options, 16);
     let sink = Box::new(MqttEventSink::new(client.clone(), topics.clone()));
 
-    // Thread d'écoute MQTT : cmnd/# -> canal de commandes (jamais de HTTP ici).
+    // MQTT listener thread: cmnd/# -> command channel (never any HTTP here).
     let (tx, rx) = mpsc::channel::<crust::domain::commands::OvenCommand>();
     let _listener = spawn_command_listener(connection, client.clone(), topics.clone(), tx);
 
-    // Annonce de présence + découverte Home Assistant (retain).
+    // Availability announcement + Home Assistant discovery (retain).
     sink.set_availability(true);
     Discovery::new(&cfg.discovery_prefix, &cfg.base, &cfg.device_id).publish_all(&client);
 
@@ -68,7 +68,7 @@ fn run() -> anyhow::Result<()> {
     );
 
     log::info!(
-        "crust démarré : four={}:{} mqtt={}:{} base={} id={} poll={}s gap={}s write_retries={}",
+        "crust started: oven={}:{} mqtt={}:{} base={} id={} poll={}s gap={}s write_retries={}",
         cfg.oven_host,
         cfg.oven_port,
         cfg.mqtt_host,

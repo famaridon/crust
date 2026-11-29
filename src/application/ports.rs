@@ -1,28 +1,28 @@
-//! Ports (interfaces) de la couche application, implémentés par l'infrastructure.
+//! Application-layer ports (interfaces), implemented by the infrastructure.
 
 use crate::domain::status::OvenStatus;
 
-/// Accès au four (implémenté en réel par HTTP dans `infrastructure::oven_http`).
+/// Oven access (implemented for real over HTTP in `infrastructure::oven_http`).
 pub trait OvenGateway: Send {
-    /// Lit l'état brut du four (JSON).
+    /// Reads the raw oven state (JSON).
     fn read_status(&self) -> anyhow::Result<serde_json::Value>;
-    /// Écrit une query claire (le chiffrement est du ressort de l'implémentation)
-    /// et renvoie la réponse brute du four.
+    /// Writes a plaintext query (encryption is the implementation's business)
+    /// and returns the raw oven response.
     fn write(&self, query: &str) -> anyhow::Result<String>;
 }
 
-/// Résultat d'une écriture, publié tel quel sur `write_result` (une seule fois
-/// par commande, après succès ou épuisement des retries).
+/// Result of a write, published as-is on `write_result` (once
+/// per command, after success or exhausted retries).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteResult {
     pub query: String,
     pub response: Option<String>,
     pub error: Option<String>,
-    /// Nombre total de tentatives effectuées pour cette commande (initiale + retries).
+    /// Total number of attempts performed for this command (initial + retries).
     pub attempts: u32,
 }
 
-/// Sortie des événements (implémenté en réel par MQTT dans `infrastructure::mqtt`).
+/// Event output (implemented for real over MQTT in `infrastructure::mqtt`).
 pub trait EventSink: Send {
     fn publish_status(&self, status: &OvenStatus);
     fn publish_write_result(&self, result: &WriteResult);

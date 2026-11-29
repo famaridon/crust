@@ -1,4 +1,4 @@
-//! Commandes du four et construction des queries HTTP (pur).
+//! Oven commands and HTTP query construction (pure).
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OvenCommand {
@@ -16,7 +16,7 @@ pub enum OvenCommand {
     Raw(String),
 }
 
-/// Construit la query claire à envoyer au four (sera chiffrée par le codec côté infra).
+/// Builds the plaintext query to send to the oven (encrypted by the codec on the infra side).
 pub fn build_query(cmd: &OvenCommand) -> String {
     match cmd {
         OvenCommand::Start {
@@ -26,7 +26,7 @@ pub fn build_query(cmd: &OvenCommand) -> String {
             time_s,
             delay_min,
         } => {
-            // TempSet en dixièmes de °C ; None/0 -> 0 (le four choisira son défaut).
+            // TempSet in tenths of °C ; None/0 -> 0 (the oven picks its own default).
             let tenths = temp_c.map(|t| (t * 10.0).round() as i64).unwrap_or(0);
             format!(
                 "Write=1&Selettore={selettore}&Program={program}&TempSet={tenths}&TimeProgr={time_s}&DelayStart={delay_min}&RecipeId=NULL&RecipeStep=0&StartStop=1"
@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn temp_rounds_to_tenth() {
-        // 180.55 °C -> 1855 dixièmes (arrondi au dixième le plus proche).
+        // 180.55 °C -> 1855 tenths (rounded to the nearest tenth).
         let q = build_query(&OvenCommand::TempSet { temp_c: 180.55 });
         assert_eq!(q, "Write=1&TempSet=1806");
         // 0 -> 0

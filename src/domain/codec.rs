@@ -1,11 +1,11 @@
-//! Codec XOR simply-Fi (pur, sans I/O).
+//! simply-Fi XOR codec (pure, no I/O).
 //!
-//! - Lecture : corps HTTP hex -> octets -> XOR clé 16 octets répétée (ou JSON clair).
-//! - Écriture : query claire -> XOR clé -> hex majuscule.
+//! - Reading: HTTP hex body -> bytes -> XOR with the repeated 16-byte key (or plain JSON).
+//! - Writing: plaintext query -> XOR key -> uppercase hex.
 
 use anyhow::{anyhow, Result};
 
-/// XOR par clé répétée (le chiffrement simply-Fi).
+/// Repeated-key XOR (the simply-Fi encryption).
 pub fn xor_cipher(data: &[u8], key: &[u8]) -> Vec<u8> {
     if key.is_empty() {
         return data.to_vec();
@@ -16,7 +16,7 @@ pub fn xor_cipher(data: &[u8], key: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// Chaîne claire -> hex majuscule des octets XORés (trames d'écriture).
+/// Plaintext string -> uppercase hex of the XORed bytes (write frames).
 pub fn encrypt_hex(plaintext: &str, key: &[u8]) -> String {
     let pt = plaintext.as_bytes();
     hex_upper(&xor_cipher(pt, key))
@@ -39,8 +39,8 @@ fn hex_upper(bytes: &[u8]) -> String {
     s
 }
 
-/// Corps HTTP -> octets utiles : soit JSON clair, soit ligne hexadécimale
-/// (nettoyage des \x00, espaces, retours ligne — cf. parse_hex_response_body de simplyfi.py).
+/// HTTP body -> useful bytes: either plain JSON, or a hexadecimal line
+/// (strips \x00, spaces, newlines — see parse_hex_response_body in simplyfi.py).
 pub fn parse_body_to_bytes(body: &str) -> Result<Vec<u8>> {
     let raw = body.trim_matches('\u{0}').trim();
     if raw.is_empty() {
@@ -65,10 +65,10 @@ pub fn parse_body_to_bytes(body: &str) -> Result<Vec<u8>> {
     for pair in bytes.chunks(2) {
         let hi = (pair[0] as char)
             .to_digit(16)
-            .ok_or_else(|| anyhow!("hex invalide : {hex_line}"))? as u8;
+            .ok_or_else(|| anyhow!("invalid hex: {hex_line}"))? as u8;
         let lo = (pair[1] as char)
             .to_digit(16)
-            .ok_or_else(|| anyhow!("hex invalide : {hex_line}"))? as u8;
+            .ok_or_else(|| anyhow!("invalid hex: {hex_line}"))? as u8;
         out.push(hi << 4 | lo);
     }
     Ok(out)
@@ -78,7 +78,7 @@ pub fn parse_body_to_bytes(body: &str) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    // Trame réelle sniffée (Craig_McGowan, forum HA #195) : Grill 60 min, clé gcnlckfilnhcilie.
+    // Real sniffed frame (Craig_McGowan, HA forum #195): Grill 60 min, key gcnlckfilnhcilie.
     const PLAIN: &str = "Selettore=7&Program=8&TimeProgr=60&RecipeId=NULL&RecipeStep=0&StartStop=1";
     const HEX: &str = "34060209171F091B09535F45391E0602150203515B4D3200010B3811060B1B585153483E06080F1909270C5E2739252941310B0F0A1B033A180B185E594A3A1106111A3F170416545D";
 
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn roundtrip_with_zero_key() {
-        // Notre four : clé "0000000000000000" -> XOR avec 0x30 par octet.
+        // Our oven: key "0000000000000000" -> XOR with 0x30 per byte.
         let enc = encrypt_hex(PLAIN, b"0000000000000000");
         let raw = parse_body_to_bytes(&enc).unwrap();
         let dec = xor_cipher(&raw, b"0000000000000000");

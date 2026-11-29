@@ -1,11 +1,11 @@
-//! Orchestrateur : poll périodique de l'état + exécution sérialisée des commandes.
+//! Orchestrator: periodic state polling + serialized command execution.
 //!
-//! Invariant central : **aucune requête HTTP au four** (poll ou écriture) à moins de
-//! `request_gap_secs` d'intervalle. Un seul garde-fou suffit : `last_request` est mis à
-//! jour après chaque requête réelle, et `maybe_poll` ne part que si le gap est écoulé.
+//! Central invariant: **no HTTP request to the oven** (poll or write) closer than
+//! `request_gap_secs` apart. A single guard is enough: `last_request` is updated
+//! after every real request, and `maybe_poll` only fires once the gap has elapsed.
 //!
-//! Le temps est injecté (`now: Instant`) pour rester testable sans sleep ; les sleeps
-//! sont du ressort de `main.rs`.
+//! Time is injected (`now: Instant`) to stay testable without sleeps; sleeps
+//! are the responsibility of `main.rs`.
 
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -14,19 +14,19 @@ use crate::application::ports::{EventSink, OvenGateway, WriteResult};
 use crate::domain::commands::{build_query, OvenCommand};
 use crate::domain::status::enrich;
 
-/// Nombre d'échecs consécutifs de lecture avant de basculer en offline.
+/// Number of consecutive read failures before going offline.
 const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 
-/// Écriture en attente de retry après une erreur transport (timeout, connexion
-/// refusée, réponse illisible). Une réponse reçue — même inattendue — n'est
-/// jamais retentée.
+/// Write pending retry after a transport error (timeout, connection
+/// refused, unreadable response). A received response — even an unexpected one — is
+/// never retried.
 struct PendingRetry {
     query: String,
-    /// Tentatives restantes (en plus de la prochaine).
+    /// Attempts left (in addition to the upcoming one).
     attempts_left: u32,
-    /// Tentatives déjà effectuées (pour le WriteResult final et les logs).
+    /// Attempts already performed (for the final WriteResult and the logs).
     attempts_done: u32,
-    /// Le retry ne part qu'à cette date (gap depuis la tentative en échec).
+    /// The retry only fires at this time (gap since the failed attempt).
     eligible_at: Instant,
 }
 
@@ -37,12 +37,12 @@ pub struct Orchestrator {
     poll_secs: u64,
     request_gap_secs: u64,
     write_retries: u32,
-    /// `None` = poll dû immédiatement (premier tour).
+    /// `None` = poll due immediately (first turn).
     next_poll: Option<Instant>,
-    /// Dernière requête HTTP envoyée au four (poll ou écriture, succès ou échec) :
-    /// file unique imposée par le module Wi-Fi du four.
+    /// Last HTTP request sent to the oven (poll or write, success or failure):
+    /// single queue imposed by the oven's Wi-Fi module.
     last_request: Option<Instant>,
-    /// Écriture en erreur transport en attente de retry (prioritaire sur la file).
+    /// Write that failed with a transport error, pending retry (priority over the queue).
     pending_retry: Option<PendingRetry>,
     consecutive_failures: u32,
     offline: bool,
@@ -72,9 +72,9 @@ impl Orchestrator {
         }
     }
 
-    /// Publie l'état si `now` >= prochain poll (et si le gap depuis la dernière requête
-    /// est écoulé) ; passe en offline après 3 échecs consécutifs, re-online au premier
-    /// succès suivant.
+    /// Publishes the state if `now` >= next poll (and if the gap since the last request
+    /// has elapsed) ; goes offline after 3 consecutive failures, re-online on the first
+    /// subsequent success.
     pub fn maybe_poll(&mut self, now: Instant) {
         if let Some(next) = self.next_poll {
             if now < next {
@@ -82,11 +82,11 @@ impl Orchestrator {
             }
         }
         if !self.request_gap_elapsed(now) {
-            // Poll dû mais gap non écoulé : on réessaie au prochain tour de boucle.
+            // Poll due but gap not elapsed: retry on the next loop turn.
             return;
         }
 
-        // La tentative elle-même (succès ou échec) occupe le four.
+        // The attempt itself (success or failure) occupies the oven.
         self.last_request = Some(now);
         match self.gateway.read_status() {
             Ok(value) => {
@@ -99,7 +99,7 @@ impl Orchestrator {
                 }
             }
             Err(_error) => {
-                // Le détail de l'erreur est loggué côté infrastructure/main.
+                // The error detail is logged on the infrastructure/main side.
                 self.consecutive_failures += 1;
                 if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES && !self.offline {
                     self.offline = true;
@@ -110,19 +110,19 @@ impl Orchestrator {
         self.next_poll = Some(now + Duration::from_secs(self.poll_secs));
     }
 
-    /// Si une écriture est en attente de retry, elle est prioritaire sur la file
-    /// (exécutée dès `eligible_at`, jamais avant) ; aucune nouvelle commande n'est
-    /// consommée tant qu'un retry est en attente. Sinon, si une commande est
-    /// arrivée (`try_recv`), l'exécute : `build_query` -> `gateway.write` ->
-    /// publication du `WriteResult` (une seule fois, après succès ou épuisement
-    /// des retries). Une écriture est une requête HTTP : elle repousse le
-    /// prochain poll à au moins `request_gap_secs`, mais n'ajoute pas de délai
-    /// propre (`next_poll = now`, re-poll dès le gap écoulé).
+    /// If a write is pending retry, it takes priority over the queue
+    /// (executed at `eligible_at`, never earlier) ; no new command is
+    /// consumed while a retry is pending. Otherwise, if a command has
+    /// arrived (`try_recv`), executes it: `build_query` -> `gateway.write` ->
+    /// publication of the `WriteResult` (once, after success or exhausted
+    /// retries). A write is an HTTP request: it pushes the
+    /// next poll back by at least `request_gap_secs`, but adds no delay
+    /// of its own (`next_poll = now`, re-poll as soon as the gap has elapsed).
     pub fn poll_command(&mut self, now: Instant) {
         if let Some(retry) = self.pending_retry.take() {
             if now < retry.eligible_at {
-                // Retry pas encore éligible : il garde la priorité, on ne
-                // consomme pas la file (pas de nouvelle commande avant lui).
+                // Retry not eligible yet: it keeps priority, the queue is not
+                // consumed (no new command before it).
                 self.pending_retry = Some(retry);
                 return;
             }
@@ -137,10 +137,10 @@ impl Orchestrator {
         self.execute_write(query, now, 0, self.write_retries);
     }
 
-    /// Tente l'écriture `query` ; en cas d'erreur transport (et s'il reste des
-    /// tentatives), programme un retry à `now + request_gap_secs`. Toute réponse
-    /// — même BAD REQUEST ou inattendue — est un succès définitif : jamais de
-    /// retry (on ne redémarre pas un four par précaution).
+    /// Attempts to write `query` ; on a transport error (and if attempts
+    /// remain), schedules a retry at `now + request_gap_secs`. Any response
+    /// — even BAD REQUEST or unexpected — is final: never a
+    /// retry (an oven is never restarted by precaution).
     fn execute_write(
         &mut self,
         query: String,
@@ -148,7 +148,7 @@ impl Orchestrator {
         attempts_done: u32,
         retries_left: u32,
     ) {
-        // La tentative elle-même (succès ou échec) occupe le four.
+        // The attempt itself (success or failure) occupies the oven.
         self.last_request = Some(now);
         self.next_poll = Some(now);
         match self.gateway.write(&query) {
@@ -164,7 +164,7 @@ impl Orchestrator {
             Err(error) => {
                 if retries_left > 0 {
                     log::warn!(
-                        "écriture en erreur transport (tentative {}/{}), retry dans {}s : {error}",
+                        "write failed with a transport error (attempt {}/{}), retrying in {}s: {error}",
                         attempts_done + 1,
                         self.write_retries + 1,
                         self.request_gap_secs
@@ -177,12 +177,12 @@ impl Orchestrator {
                     });
                 } else {
                     let attempts = attempts_done + 1;
-                    log::warn!("écriture abandonnée après {attempts} tentative(s) : {error}");
+                    log::warn!("write abandoned after {attempts} attempt(s): {error}");
                     self.pending_retry = None;
                     self.sink.publish_write_result(&WriteResult {
                         query,
                         response: None,
-                        error: Some(format!("abandonné après {attempts} tentative(s) : {error}")),
+                        error: Some(format!("abandoned after {attempts} attempt(s): {error}")),
                         attempts,
                     });
                 }
@@ -207,9 +207,9 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
 
-    /// Gateway de test : résultats prédéterminés, aucun accès réseau.
-    /// `write_script` permet de dérouler une séquence de résultats d'écriture
-    /// (un par appel, puis repli sur `write_result`).
+    /// Test gateway: predetermined results, no network access.
+    /// `write_script` replays a sequence of write results
+    /// (one per call, then falls back to `write_result`).
     struct MockGateway {
         read_result: Mutex<Result<Value, String>>,
         reads: AtomicUsize,
@@ -231,7 +231,7 @@ mod tests {
 
         fn failing() -> Self {
             Self {
-                read_result: Mutex::new(Err("four injoignable".to_string())),
+                read_result: Mutex::new(Err("oven unreachable".to_string())),
                 reads: AtomicUsize::new(0),
                 writes: Mutex::new(Vec::new()),
                 write_result: Mutex::new(Ok("OK".to_string())),
@@ -239,8 +239,8 @@ mod tests {
             }
         }
 
-        /// Séquence de résultats d'écriture : chaque appel à `write` consomme
-        /// l'élément suivant (Ok = réponse du four, Err = erreur transport).
+        /// Sequence of write results: each call to `write` consumes
+        /// the next item (Ok = oven response, Err = transport error).
         fn with_write_script(script: Vec<Result<String, String>>) -> Self {
             let gw = Self::ok_status(json!({"TempRead": 21}));
             *gw.write_script.lock().unwrap() = script;
@@ -256,7 +256,7 @@ mod tests {
         }
 
         fn set_read_failing(&self) {
-            *self.read_result.lock().unwrap() = Err("four injoignable".to_string());
+            *self.read_result.lock().unwrap() = Err("oven unreachable".to_string());
         }
 
         fn set_read_ok(&self, value: Value) {
@@ -264,7 +264,7 @@ mod tests {
         }
 
         fn set_write_failing(&self) {
-            *self.write_result.lock().unwrap() = Err("écriture refusée".to_string());
+            *self.write_result.lock().unwrap() = Err("write refused".to_string());
         }
     }
 
@@ -296,7 +296,7 @@ mod tests {
         }
     }
 
-    /// Sink de test : enregistre tout, ne publie nulle part.
+    /// Test sink: records everything, publishes nowhere.
     #[derive(Default)]
     struct MockSink {
         statuses: Mutex<Vec<Value>>,
@@ -332,8 +332,8 @@ mod tests {
         }
     }
 
-    // L'orchestrateur prend possession des Box : les implémentations pour Arc<T>
-    // permettent de garder des handles pour les assertions après construction.
+    // The orchestrator takes ownership of the Boxes: the Arc<T> implementations
+    // let us keep handles for the assertions after construction.
     impl OvenGateway for Arc<MockGateway> {
         fn read_status(&self) -> anyhow::Result<Value> {
             (**self).read_status()
@@ -365,9 +365,9 @@ mod tests {
         orchestrator: Orchestrator,
     }
 
-    /// poll_secs=5, request_gap_secs=15 : permet de fabriquer un tour où le poll est
-    /// dû mais le gap non écoulé (le cas intéressant pour l'invariant de file unique).
-    /// write_retries=0 : les tests de base publient l'erreur immédiatement.
+    /// poll_secs=5, request_gap_secs=15: allows building a turn where the poll is
+    /// due but the gap has not elapsed (the interesting case for the single-queue invariant).
+    /// write_retries=0: the basic tests publish the error immediately.
     fn harness(gateway: MockGateway) -> Harness {
         harness_with_retries(gateway, 0)
     }
@@ -401,11 +401,8 @@ mod tests {
 
         assert_eq!(h.gateway.read_count(), 1);
         assert_eq!(h.sink.statuses().len(), 1);
-        assert_eq!(
-            h.sink.statuses()[0]["ProgramName"],
-            "Viandes rouges gibiers"
-        );
-        // En ligne au départ : aucune bascule de disponibilité.
+        assert_eq!(h.sink.statuses()[0]["ProgramName"], "Red meats & game");
+        // Online from the start: no availability transition.
         assert!(h.sink.availability().is_empty());
     }
 
@@ -426,11 +423,11 @@ mod tests {
         let t0 = Instant::now();
         h.orchestrator.maybe_poll(t0); // next_poll = t0+5, last_request = t0
 
-        // Poll dû (t0+10 > t0+5) mais gap non écoulé (10 s < 15 s) : sauté.
+        // Poll due (t0+10 > t0+5) but gap not elapsed (10 s < 15 s): skipped.
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(10));
         assert_eq!(h.gateway.read_count(), 1);
 
-        // Gap écoulé : le poll attendu part enfin.
+        // Gap elapsed: the expected poll finally fires.
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(15));
         assert_eq!(h.gateway.read_count(), 2);
     }
@@ -444,23 +441,27 @@ mod tests {
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(20));
         assert!(
             h.sink.availability().is_empty(),
-            "pas d'offline avant 3 échecs"
+            "no offline before 3 failures"
         );
 
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(40));
-        assert_eq!(h.sink.availability(), vec![false], "offline au 3e échec");
+        assert_eq!(
+            h.sink.availability(),
+            vec![false],
+            "offline on the 3rd failure"
+        );
 
-        // Le 4e échec ne republie pas offline.
+        // The 4th failure does not republish offline.
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(60));
         assert_eq!(h.sink.availability(), vec![false]);
 
-        // Premier succès après l'offline : re-online + statut publié.
+        // First success after going offline: re-online + status published.
         h.gateway.set_read_ok(json!({"TempRead": 21}));
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(80));
         assert_eq!(h.sink.availability(), vec![false, true]);
         assert_eq!(h.sink.statuses().len(), 1);
 
-        // Les échecs suivants ne requalifient pas immédiatement en offline.
+        // Subsequent failures do not immediately re-trigger offline.
         h.gateway.set_read_failing();
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(100));
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(120));
@@ -502,8 +503,8 @@ mod tests {
 
     #[test]
     fn write_error_with_no_retries_left_is_published_immediately() {
-        // write_retries=0 (harness par défaut) : erreur transport -> aucun retry,
-        // WriteResult publié immédiatement avec le détail "abandonné".
+        // write_retries=0 (default harness): transport error -> no retry,
+        // WriteResult published immediately with the "abandoned" detail.
         let mut h = harness(MockGateway::ok_status(json!({"TempRead": 21})));
         h.gateway.set_write_failing();
         h.tx.send(OvenCommand::Stop).unwrap();
@@ -516,20 +517,20 @@ mod tests {
         assert_eq!(results[0].response, None);
         assert_eq!(
             results[0].error.as_deref(),
-            Some("abandonné après 1 tentative(s) : écriture refusée")
+            Some("abandoned after 1 attempt(s): write refused")
         );
         assert_eq!(results[0].attempts, 1);
     }
 
-    // ---- Scénarios de retry (write_retries > 0) ----
+    // ---- Retry scenarios (write_retries > 0) ----
 
     #[test]
     fn transport_error_then_success_at_retry_publishes_single_success() {
-        // Erreur transport au 1er essai, succès au retry : un seul WriteResult
-        // (succès), et le retry part seulement après le gap.
+        // Transport error on the 1st attempt, success on the retry: a single WriteResult
+        // (success), and the retry only fires after the gap.
         let mut h = harness_with_retries(
             MockGateway::with_write_script(vec![
-                Err("connexion refusée".to_string()),
+                Err("connection refused".to_string()),
                 Ok("OK".to_string()),
             ]),
             2,
@@ -538,17 +539,17 @@ mod tests {
         let t0 = Instant::now();
 
         h.orchestrator.poll_command(t0);
-        assert_eq!(h.gateway.writes().len(), 1, "1re tentative");
+        assert_eq!(h.gateway.writes().len(), 1, "1st attempt");
         assert!(
             h.sink.write_results().is_empty(),
-            "pas de WriteResult tant que le retry est en attente"
+            "no WriteResult while the retry is pending"
         );
 
-        // Avant le gap : aucune nouvelle tentative.
+        // Before the gap: no new attempt.
         h.orchestrator.poll_command(t0 + Duration::from_secs(10));
         assert_eq!(h.gateway.writes().len(), 1, "retry pas avant le gap");
 
-        // Retry après le gap : succès final unique.
+        // Retry after the gap: single final success.
         h.orchestrator.poll_command(t0 + Duration::from_secs(15));
         assert_eq!(h.gateway.writes().len(), 2);
         assert_eq!(
@@ -564,34 +565,38 @@ mod tests {
 
     #[test]
     fn retries_exhausted_publishes_single_error_and_stops() {
-        // 2 retries configurés + tentative initiale = 3 tentatives max ;
-        // 3 échecs -> un seul WriteResult d'erreur, puis plus rien.
+        // 2 configured retries + initial attempt = 3 attempts max ;
+        // 3 failures -> a single error WriteResult, then nothing more.
         let mut h = harness_with_retries(
             MockGateway::with_write_script(vec![
                 Err("timeout".to_string()),
-                Err("connexion refusée".to_string()),
-                Err("réponse illisible".to_string()),
+                Err("connection refused".to_string()),
+                Err("unreadable response".to_string()),
             ]),
             2,
         );
         h.tx.send(OvenCommand::Stop).unwrap();
         let t0 = Instant::now();
 
-        h.orchestrator.poll_command(t0); // tentative 1
-        h.orchestrator.poll_command(t0 + Duration::from_secs(15)); // tentative 2
-        h.orchestrator.poll_command(t0 + Duration::from_secs(30)); // tentative 3
+        h.orchestrator.poll_command(t0); // attempt 1
+        h.orchestrator.poll_command(t0 + Duration::from_secs(15)); // attempt 2
+        h.orchestrator.poll_command(t0 + Duration::from_secs(30)); // attempt 3
 
         assert_eq!(h.gateway.writes().len(), 3);
-        assert_eq!(h.sink.write_results().len(), 1, "un seul WriteResult final");
+        assert_eq!(
+            h.sink.write_results().len(),
+            1,
+            "a single final WriteResult"
+        );
         let result = &h.sink.write_results()[0];
         assert_eq!(result.response, None);
         assert_eq!(
             result.error.as_deref(),
-            Some("abandonné après 3 tentative(s) : réponse illisible")
+            Some("abandoned after 3 attempt(s): unreadable response")
         );
         assert_eq!(result.attempts, 3);
 
-        // Tentatives épuisées : plus aucune écriture, plus aucune publication.
+        // Attempts exhausted: no more writes, no more publications.
         h.orchestrator.poll_command(t0 + Duration::from_secs(45));
         h.orchestrator.poll_command(t0 + Duration::from_secs(60));
         assert_eq!(h.gateway.writes().len(), 3);
@@ -600,7 +605,7 @@ mod tests {
 
     #[test]
     fn received_response_is_never_retried_even_if_unexpected() {
-        // BAD REQUEST est une RÉPONSE : aucun retry, publication immédiate.
+        // BAD REQUEST is a RESPONSE: no retry, immediate publication.
         let mut h = harness_with_retries(
             MockGateway::with_write_script(vec![Ok("BAD REQUEST".to_string())]),
             2,
@@ -612,7 +617,7 @@ mod tests {
         h.orchestrator.poll_command(t0 + Duration::from_secs(15));
         h.orchestrator.poll_command(t0 + Duration::from_secs(30));
 
-        assert_eq!(h.gateway.writes().len(), 1, "une réponse = jamais retentée");
+        assert_eq!(h.gateway.writes().len(), 1, "a response = never retried");
         assert_eq!(
             h.sink.write_results(),
             vec![WriteResult {
@@ -626,11 +631,11 @@ mod tests {
 
     #[test]
     fn pending_retry_has_priority_over_queued_command() {
-        // Le retry d'une commande en cours passe avant une nouvelle commande en
-        // file : rien n'est consommé tant que le retry n'est pas exécuté.
+        // The retry of an in-flight command goes before a new queued command:
+        // nothing is consumed until the retry has been executed.
         let mut h = harness_with_retries(
             MockGateway::with_write_script(vec![
-                Err("connexion refusée".to_string()),
+                Err("connection refused".to_string()),
                 Ok("OK".to_string()),
             ]),
             1,
@@ -638,18 +643,18 @@ mod tests {
         h.tx.send(OvenCommand::Stop).unwrap();
         let t0 = Instant::now();
 
-        h.orchestrator.poll_command(t0); // tentative 1 en échec -> pending_retry
+        h.orchestrator.poll_command(t0); // failed attempt 1 -> pending_retry
         assert_eq!(h.gateway.writes().len(), 1);
 
-        // Nouvelle commande en file pendant l'attente du retry.
+        // New command queued while waiting for the retry.
         h.tx.send(OvenCommand::Raw("Write=1&TempSet=1000".to_string()))
             .unwrap();
 
-        // Retry pas encore éligible : la file n'est pas consommée.
+        // Retry not eligible yet: the queue is not consumed.
         h.orchestrator.poll_command(t0 + Duration::from_secs(1));
         assert_eq!(h.gateway.writes().len(), 1);
 
-        // Retry éligible : il passe AVANT la commande en file.
+        // Retry eligible: it runs BEFORE the queued command.
         h.orchestrator.poll_command(t0 + Duration::from_secs(15));
         assert_eq!(
             h.gateway.writes(),
@@ -657,10 +662,10 @@ mod tests {
                 "Write=1&StartStop=0".to_string(),
                 "Write=1&StartStop=0".to_string(),
             ],
-            "le retry passe avant la nouvelle commande"
+            "the retry runs before the new command"
         );
 
-        // La commande en file n'est exécutée qu'après (au tour suivant, gap ok).
+        // The queued command only runs afterwards (next turn, gap OK).
         h.orchestrator.poll_command(t0 + Duration::from_secs(16));
         assert_eq!(
             h.gateway.writes(),
@@ -678,15 +683,15 @@ mod tests {
         h.tx.send(OvenCommand::Stop).unwrap();
         let t0 = Instant::now();
 
-        h.orchestrator.maybe_poll(t0); // poll initial, last_request = t0, next_poll = t0+5
-        h.orchestrator.poll_command(t0 + Duration::from_secs(1)); // écriture, next_poll = t0+1
+        h.orchestrator.maybe_poll(t0); // initial poll, last_request = t0, next_poll = t0+5
+        h.orchestrator.poll_command(t0 + Duration::from_secs(1)); // write, next_poll = t0+1
         assert_eq!(h.gateway.read_count(), 1);
 
-        // Re-poll "immédiat" mais bloqué par le gap après l'écriture.
+        // "Immediate" re-poll but blocked by the gap after the write.
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(2));
-        assert_eq!(h.gateway.read_count(), 1, "gap non écoulé après l'écriture");
+        assert_eq!(h.gateway.read_count(), 1, "gap not elapsed after the write");
 
-        // Dès que le gap est écoulé, le poll repart (next_poll = t0+1 est dépassé).
+        // As soon as the gap has elapsed, the poll fires again (next_poll = t0+1 is past).
         h.orchestrator.maybe_poll(t0 + Duration::from_secs(16));
         assert_eq!(h.gateway.read_count(), 2);
     }

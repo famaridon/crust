@@ -1,6 +1,6 @@
-//! Couche domaine : codec simply-Fi, commandes du four, état enrichi, programmes.
+//! Domain layer: simply-Fi codec, oven commands, enriched state, programs.
 //!
-//! Tout est pur (aucun I/O) et testé par des tests unitaires sans accès réseau/matériel.
+//! Everything is pure (no I/O) and covered by unit tests with no network/hardware access.
 
 pub mod codec;
 pub mod commands;

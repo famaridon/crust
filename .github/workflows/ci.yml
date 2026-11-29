@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: crust
     steps:
-      - name: Checkout du dépôt
+      - name: Checkout the repository
         uses: actions/checkout@v4
 
       - name: Installer la toolchain Rust stable (rustfmt + clippy)
@@ -34,7 +34,7 @@ jobs:
         with:
           workspaces: crust
 
-      - name: Vérifier le formatage (cargo fmt)
+      - name: Check formatting (cargo fmt)
         run: cargo fmt --check
 
       - name: Linter (cargo clippy)
@@ -44,11 +44,11 @@ jobs:
         run: cargo test
 
   docker:
-    name: Docker (build de vérification)
+    name: Docker (verification build)
     needs: rust
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout du dépôt
+      - name: Checkout the repository
         uses: actions/checkout@v4
 
       - name: Mettre en place Buildx

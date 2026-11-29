@@ -1,51 +1,51 @@
 # crust — Architecture (clean architecture, Rust)
 
-Bridge MQTT ↔ API locale Candy simply-Fi pour le four Rosières RFZ7970IN-E (IP 192.168.2.11,
-clé XOR `0000000000000000`, module HF-LPB100 capricieux : **toutes** les requêtes HTTP au four
-doivent être sérialisées avec un intervalle minimal entre elles).
+MQTT ↔ Candy simply-Fi local API bridge for the Rosières RFZ7970IN-E oven (IP 192.168.2.11,
+XOR key `0000000000000000`, finicky HF-LPB100 module: **all** HTTP requests to the oven
+must be serialized with a minimum interval between them).
 
-## Règles projet
+## Project rules
 
-- Dépendances : `anyhow`, `ureq` (feature json), `serde`/`serde_json`, `rumqttc`. Pas d'autres deps.
-- Qualité : `cargo test`, `cargo clippy -- -D warnings` et `cargo fmt` doivent passer sans erreur ni warning.
-- Tests unitaires dans chaque module (`#[cfg(test)] mod tests`), aucun accès réseau/matériel dans les tests.
-- Doc en français, commentaires limités aux contraintes non évidentes (timing module, pièges protocole).
+- Dependencies: `anyhow`, `ureq` (json feature), `serde`/`serde_json`, `rumqttc`. No other deps.
+- Quality: `cargo test`, `cargo clippy -- -D warnings` and `cargo fmt` must pass without errors or warnings.
+- Unit tests in each module (`#[cfg(test)] mod tests`), no network/hardware access in tests.
+- Documentation in English, comments limited to non-obvious constraints (module timing, protocol pitfalls).
 
-## Arborescence cible
+## Target layout
 
 ```
 src/
-├── main.rs                  # composition root : config, MQTT, boucle unique, timing/sleeps
+├── main.rs                  # composition root: config, MQTT, single loop, timing/sleeps
 ├── domain/
 │   ├── mod.rs
-│   ├── codec.rs             # XOR simply-Fi (pur, testé)
-│   ├── commands.rs          # OvenCommand + build_query (pur, testé)
-│   ├── status.rs            # OvenStatus : enrichissement JSON brut (pur, testé)
-│   └── programs.rs          # mapping Program -> nom (pur, testé)
+│   ├── codec.rs             # simply-Fi XOR (pure, tested)
+│   ├── commands.rs          # OvenCommand + build_query (pure, tested)
+│   ├── status.rs            # OvenStatus: raw JSON enrichment (pure, tested)
+│   └── programs.rs          # Program -> name mapping (pure, tested)
 ├── application/
 │   ├── mod.rs
 │   ├── ports.rs             # traits OvenGateway, EventSink
-│   └── orchestrator.rs      # cas d'usage : poll périodique + exécution commandes (testé avec mocks)
+│   └── orchestrator.rs      # use cases: periodic poll + command execution (tested with mocks)
 └── infrastructure/
     ├── mod.rs
-    ├── config.rs            # Config::from_env (injection de la source d'env pour tests)
-    ├── oven_http.rs         # OvenGateway via ureq (réel : HTTP vers le four)
-    ├── mqtt.rs              # EventSink via rumqttc + forwarding des cmnd -> mpsc<OvenCommand>
-    └── discovery.rs         # payloads MQTT discovery Home Assistant
+    ├── config.rs            # Config::from_env (injectable env source for tests)
+    ├── oven_http.rs         # OvenGateway via ureq (real: HTTP to the oven)
+    ├── mqtt.rs              # EventSink via rumqttc + forwarding of cmnd -> mpsc<OvenCommand>
+    └── discovery.rs         # Home Assistant MQTT discovery payloads
 ```
 
-## Contrats (à respecter exactement — ils sont consommés par d'autres modules)
+## Contracts (to be followed exactly — they are consumed by other modules)
 
 ### domain::codec
 ```rust
-pub fn xor_cipher(data: &[u8], key: &[u8]) -> Vec<u8>;       // XOR clé répétée
-pub fn encrypt_hex(plaintext: &str, key: &[u8]) -> String;   // -> hex majuscule
-pub fn parse_body_to_bytes(body: &str) -> Result<Vec<u8>>;   // corps HTTP -> octets (JSON clair ou hex, \x00/espaces/newlines tolérés)
+pub fn xor_cipher(data: &[u8], key: &[u8]) -> Vec<u8>;       // repeated-key XOR
+pub fn encrypt_hex(plaintext: &str, key: &[u8]) -> String;   // -> uppercase hex
+pub fn parse_body_to_bytes(body: &str) -> Result<Vec<u8>>;   // HTTP body -> bytes (plain JSON or hex, \x00/spaces/newlines tolerated)
 ```
-Tests obligatoires : trame réelle capturée — plaintext
-`Selettore=7&Program=8&TimeProgr=60&RecipeId=NULL&RecipeStep=0&StartStop=1`, clé `gcnlckfilnhcilie`,
-hex attendu `34060209171F091B09535F45391E0602150203515B4D3200010B3811060B1B585153483E06080F1909270C5E2739252941310B0F0A1B033A180B185E594A3A1106111A3F170416545D`
-(+ roundtrip clé zéro, JSON clair, hex avec déchets, hex impair paddé).
+Mandatory tests: real captured frame — plaintext
+`Selettore=7&Program=8&TimeProgr=60&RecipeId=NULL&RecipeStep=0&StartStop=1`, key `gcnlckfilnhcilie`,
+expected hex `34060209171F091B09535F45391E0602150203515B4D3200010B3811060B1B585153483E06080F1909270C5E2739252941310B0F0A1B033A180B185E594A3A1106111A3F170416545D`
+(+ zero-key roundtrip, plain JSON, hex with junk, odd hex padded).
 
 ### domain::commands
 ```rust
@@ -58,32 +58,34 @@ pub enum OvenCommand {
 pub fn build_query(cmd: &OvenCommand) -> String;
 ```
 - Start → `Write=1&Selettore=<s>&Program=<p>&TempSet=<t×10|0>&TimeProgr=<s>&DelayStart=<min>&RecipeId=NULL&RecipeStep=0&StartStop=1`
-  (temp_c en °C, arrondi au dixième de °C supérieur : `(t*10).round()` ; None/0 → `TempSet=0`)
+  (temp_c in °C, rounded up to the nearest tenth of °C: `(t*10).round()` ; None/0 → `TempSet=0`)
 - Stop → `Write=1&StartStop=0`
 - TempSet → `Write=1&TempSet=<t×10>`
-- Raw → chaîne passée telle quelle.
+- Raw → string passed as-is.
 
 ### domain::status
 ```rust
 pub struct OvenStatus { pub value: serde_json::Value, pub program_name: Option<&'static str> }
-pub fn enrich(value: serde_json::Value) -> OvenStatus;  // ajoute "ProgramName" si Program parsable
+pub fn enrich(value: serde_json::Value) -> OvenStatus;  // adds "ProgramName" if Program is parseable
 ```
 
 ### domain::programs
-`PROGRAM_NAMES: &[(u32, &str)]` et `program_name(u32) -> Option<&'static str>`
-Mapping validé (RFZ7970IN-E) : 1=Dernier programme, 2=Éclairage, 7=Viandes rouges gibiers,
-9=Viandes blanches poissons, 24=Pâtisserie légumes, 5=Tartes quiches, 16=Grill,
-18=Pièces grillées épaisses, 19=Pièces à la broche, 20=Pièces volumineuses, 23=Pyrolyse,
-11=Décongélation.
+`PROGRAM_NAMES: &[(u32, &str)]` and `program_name(u32) -> Option<&'static str>`
+Mapping validated on the RFZ7970IN-E (English HA display labels, with the panel's original French
+label in parentheses on first occurrence): 1=Last program (Dernier programme), 2=Lighting (Éclairage),
+7=Red meats & game (Viandes rouges gibiers), 9=White meats & fish (Viandes blanches poissons),
+24=Baking & vegetables (Pâtisserie légumes), 5=Tarts & quiches (Tartes quiches), 16=Grill,
+18=Thick grilled cuts (Pièces grillées épaisses), 19=Rotisserie items (Pièces à la broche),
+20=Large items (Pièces volumineuses), 23=Pyrolysis (Pyrolyse), 11=Defrost (Décongélation).
 
 ### application::ports
 ```rust
 pub trait OvenGateway: Send {
     fn read_status(&self) -> anyhow::Result<serde_json::Value>;
-    fn write(&self, query: &str) -> anyhow::Result<String>;   // réponse brute du four
+    fn write(&self, query: &str) -> anyhow::Result<String>;   // raw oven response
 }
 pub struct WriteResult { pub query: String, pub response: Option<String>, pub error: Option<String>, pub attempts: u32 }
-// attempts = nombre total de tentatives (initiale + retries) pour cette commande.
+// attempts = total number of attempts (initial + retries) for this command.
 pub trait EventSink: Send {
     fn publish_status(&self, status: &OvenStatus);
     fn publish_write_result(&self, result: &WriteResult);
@@ -93,35 +95,34 @@ pub trait EventSink: Send {
 
 ### application::orchestrator
 ```rust
-pub struct Orchestrator { /* gateway, sink, command_rx, poll_secs, request_gap_secs, write_retries, état interne */ }
+pub struct Orchestrator { /* gateway, sink, command_rx, poll_secs, request_gap_secs, write_retries, internal state */ }
 impl Orchestrator {
     pub fn new(gateway: Box<dyn OvenGateway>, sink: Box<dyn EventSink>,
                command_rx: std::sync::mpsc::Receiver<OvenCommand>,
                poll_secs: u64, request_gap_secs: u64, write_retries: u32) -> Self;
-    /// Publie l'état si `now` >= prochain poll ; passe en offline après 3 échecs consécutifs, re-online ensuite.
+    /// Publishes the state if `now` >= next poll ; goes offline after 3 consecutive failures, re-online afterwards.
     pub fn maybe_poll(&mut self, now: std::time::Instant);
-    /// Retente d'abord une écriture en erreur transport (pending_retry, prioritaire
-    /// sur la file), sinon exécute une commande arrivée (try_recv) via build_query +
-    /// gateway.write, puis bloque le prochain poll jusqu'à now + request_gap_secs.
+    /// Retries a write that failed with a transport error first (pending_retry, with
+    /// priority over the queue), otherwise executes an arrived command (try_recv) via
+    /// build_query + gateway.write, then blocks the next poll until now + request_gap_secs.
     pub fn poll_command(&mut self, now: std::time::Instant);
 }
 ```
-- Le temps est **injected** (`now: Instant`) pour rester testable sans sleep.
-- Après une écriture réussie, forcer un poll immédiat au prochain tour (`next_poll = now`).
+- Time is **injected** (`now: Instant`) to stay testable without sleeps.
+- After a successful write, force an immediate poll on the next turn (`next_poll = now`).
 
-**Règles de retry des écritures** (sécurité : on ne redémarre jamais un four par précaution) :
-- Seule une **erreur transport** (`gateway.write` -> Err : timeout, connexion refusée,
-  réponse illisible) déclenche un retry. Une **réponse reçue** — même BAD REQUEST,
-  READ ONLY ou texte inattendu — est définitive et n'est **jamais** retentée.
-- Chaque tentative (initiale ou retry) respecte l'invariant `last_request +
-  request_gap_secs` : après un échec, le retry est programmé à `now + request_gap_secs`
-  (`pending_retry.eligible_at`) et `poll_command` ne l'exécute qu'une fois cette date
-  atteinte. Aucune nouvelle commande de la file n'est consommée tant qu'un retry est
-  en attente (priorité au retry en cours).
-- `WriteResult` est publié **une seule fois** par commande : en cas de succès (quelle
-  que soit la tentative, avec `attempts` = tentatives effectuées), ou une fois toutes
-  les tentatives épuisées (`attempts` = tentatives effectuées, `error` = dernière
-  erreur préfixée « abandonné après N tentative(s) : »).
+**Write retry rules** (safety: an oven is never restarted by precaution):
+- Only a **transport error** (`gateway.write` -> Err: timeout, connection refused,
+  unreadable response) triggers a retry. A **received response** — even BAD REQUEST,
+  READ ONLY or unexpected text — is final and is **never** retried.
+- Each attempt (initial or retry) respects the `last_request +
+  request_gap_secs` invariant: after a failure, the retry is scheduled at `now + request_gap_secs`
+  (`pending_retry.eligible_at`) and `poll_command` only executes it once that time is
+  reached. No new command from the queue is consumed while a retry is
+  pending (priority to the ongoing retry).
+- `WriteResult` is published **once** per command: on success (whatever
+  the attempt, with `attempts` = attempts performed), or once all attempts are
+  exhausted (`attempts` = attempts performed, `error` = last error prefixed with "abandoned after N attempt(s): ").
 
 ### infrastructure::config
 ```rust
@@ -134,38 +135,38 @@ impl Config {
     pub fn from_sources<E>(get: impl Fn(&str) -> Result<String, E>) -> Self;  // testable
 }
 ```
-Défauts : OVEN_HOST=192.168.2.11, OVEN_PORT=80, ENCRYPT_KEY=0000000000000000, MQTT_HOST=127.0.0.1,
+Defaults: OVEN_HOST=192.168.2.11, OVEN_PORT=80, ENCRYPT_KEY=0000000000000000, MQTT_HOST=127.0.0.1,
 MQTT_PORT=1883, MQTT_BASE=four, DEVICE_ID=oven, HA_DISCOVERY_PREFIX=homeassistant, POLL_SECS=20,
 REQUEST_GAP_SECS=15, HTTP_TIMEOUT_SECS=10, WRITE_RETRIES=2.
 
 ### infrastructure::mqtt + discovery
-- Topics : `<base>/<id>/status` (retain, JSON enrichi), `<base>/<id>/avail` (retain, LWT offline),
+- Topics: `<base>/<id>/status` (retain, enriched JSON), `<base>/<id>/avail` (retain, LWT offline),
   `<base>/<id>/write_result` (JSON {query, response|error}), `<base>/<id>/cmnd/{start,stop,temp,raw}`.
-- `cmnd/start` : payload JSON {selettore, program, temp_c, time_s, delay_min} → `OvenCommand::Start`.
-- `cmnd/stop` → Stop ; `cmnd/temp` payload °C → TempSet ; `cmnd/raw` payload = query claire.
-- Discovery (retain) : capteurs temp_read, temp_set, remaining_time (s, duration), delay_start (min),
-  program, program_name, selettore, start_stop (on/off), door_lock (on/off), wifi_state + bouton Stop.
-  Tous avec `state_topic`/`value_template` sur le JSON de `status`, `availability_topic` sur `avail`,
+- `cmnd/start`: JSON payload {selettore, program, temp_c, time_s, delay_min} → `OvenCommand::Start`.
+- `cmnd/stop` → Stop ; `cmnd/temp` payload in °C → TempSet ; `cmnd/raw` payload = plaintext query.
+- Discovery (retain): sensors temp_read, temp_set, remaining_time (s, duration), delay_start (min),
+  program, program_name, selettore, start_stop (on/off), door_lock (on/off), wifi_state + Stop button.
+  All with `state_topic`/`value_template` on the `status` JSON, `availability_topic` on `avail`,
   `unique_id` `four_<id>_<entity>`, device {identifiers: [four_<id>], name: "Four Rosières RFZ7970IN-E",
-  manufacturer: "Rosières (Candy/Haier)", model: "RFZ7970IN-E"}. (Reprendre les templates du fichier
-  `src/discovery.rs` historique s'il existe encore.)
+  manufacturer: "Rosières (Candy/Haier)", model: "RFZ7970IN-E"}. (Reuse the templates from the legacy
+  `src/discovery.rs` file if it still exists.)
 
 ### infrastructure::oven_http
-`OvenHttpGateway` implémente `OvenGateway` : GET `/http-read.json?encrypted=1` → codec.parse_body_to_bytes
-→ si JSON clair tel quel sinon xor_cipher avec la clé → serde_json ; write : encrypt_hex(query) →
+`OvenHttpGateway` implements `OvenGateway`: GET `/http-read.json?encrypted=1` → codec.parse_body_to_bytes
+→ if plain JSON as-is else xor_cipher with the key → serde_json ; write: encrypt_hex(query) →
 `/http-write.json?encrypted=1&data=<hex>` → parse_body_to_bytes → String trim. Timeout via ureq Agent.
 
 ### main.rs (composition root)
 1. Config::from_env, MqttOptions (client-id `crust-<id>`, keepalive 30 s, LWT avail offline).
-2. mpsc::channel::<OvenCommand>, Client rumqttc ; thread connection-events : abonnement `cmnd/#`,
-   forwarding Publish → OvenCommand dans le channel ; annonce avail online + discovery (retain).
-3. Boucle : `loop { sink_drain; orchestrator.poll_command(Instant::now()); orchestrator.maybe_poll(Instant::now()); sleep(200 ms) }`.
-4. Log stderr sur chaque requête (write OK/KO, read KO + compteur d'échecs).
+2. mpsc::channel::<OvenCommand>, rumqttc Client ; connection-events thread: subscription to `cmnd/#`,
+   forwarding Publish → OvenCommand into the channel ; announce avail online + discovery (retain).
+3. Loop: `loop { sink_drain; orchestrator.poll_command(Instant::now()); orchestrator.maybe_poll(Instant::now()); sleep(200 ms) }`.
+4. stderr log on every request (write OK/KO, read KO + failure counter).
 
-## Répartition des sous-agents
+## Sub-agent split
 
-1. **domain** : `src/domain/*` (+ déplacer/mettre à jour le contenu de `src/oven.rs` et `src/programs.rs`
-   existants, puis les supprimer) — tests inclus.
-2. **application** et **infrastructure** en parallèle (dépendent uniquement des contrats ci-dessus).
-3. **wiring** : `main.rs`, Dockerfile (multi-stage), docker-compose.yml, README.md, puis
-   `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test` tout vert ; suppression des fichiers obsolètes.
+1. **domain**: `src/domain/*` (+ move/update the content of the existing `src/oven.rs` and `src/programs.rs`,
+   then delete them) — tests included.
+2. **application** and **infrastructure** in parallel (they only depend on the contracts above).
+3. **wiring**: `main.rs`, Dockerfile (multi-stage), docker-compose.yml, README.md, then
+   `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test` all green ; delete the obsolete files.

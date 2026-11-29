@@ -1,9 +1,9 @@
-//! Couche infrastructure : adaptateurs concrets vers le monde extérieur.
+//! Infrastructure layer: concrete adapters to the outside world.
 //!
-//! - `config` : configuration depuis l'environnement (source injectable pour les tests).
-//! - `oven_http` : `OvenGateway` réel via HTTP (ureq) vers le four.
-//! - `mqtt` : `EventSink` via rumqttc + acheminement des commandes entrantes.
-//! - `discovery` : payloads MQTT discovery Home Assistant.
+//! - `config`: configuration from the environment (injectable source for tests).
+//! - `oven_http`: real `OvenGateway` over HTTP (ureq) to the oven.
+//! - `mqtt`: `EventSink` via rumqttc + routing of incoming commands.
+//! - `discovery`: Home Assistant MQTT discovery payloads.
 
 pub mod config;
 pub mod discovery;

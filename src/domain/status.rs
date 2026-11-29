@@ -1,4 +1,4 @@
-//! État du four : JSON brut du module enrichi du nom de programme (pur).
+//! Oven state: raw module JSON enriched with the program name (pure).
 
 use crate::domain::programs::program_name;
 use serde_json::Value;
@@ -9,8 +9,8 @@ pub struct OvenStatus {
     pub program_name: Option<&'static str>,
 }
 
-/// Enrichit le JSON brut : ajoute "ProgramName" si "Program" est parsable en u32
-/// et correspond à un programme connu (le champ peut être un nombre ou une chaîne "7").
+/// Enriches the raw JSON: adds "ProgramName" if "Program" parses as a u32
+/// and matches a known program (the field can be a number or a string like "7").
 pub fn enrich(value: Value) -> OvenStatus {
     let raw_program = value.get("Program");
     let parsed = match raw_program {
@@ -39,16 +39,16 @@ mod tests {
     #[test]
     fn enriches_numeric_program() {
         let status = enrich(json!({"Program": 7, "TempRead": 21}));
-        assert_eq!(status.program_name, Some("Viandes rouges gibiers"));
-        assert_eq!(status.value["ProgramName"], "Viandes rouges gibiers");
+        assert_eq!(status.program_name, Some("Red meats & game"));
+        assert_eq!(status.value["ProgramName"], "Red meats & game");
         assert_eq!(status.value["TempRead"], 21);
     }
 
     #[test]
     fn enriches_string_program() {
         let status = enrich(json!({"Program": "23"}));
-        assert_eq!(status.program_name, Some("Pyrolyse"));
-        assert_eq!(status.value["ProgramName"], "Pyrolyse");
+        assert_eq!(status.program_name, Some("Pyrolysis"));
+        assert_eq!(status.value["ProgramName"], "Pyrolysis");
     }
 
     #[test]

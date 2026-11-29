@@ -1,8 +1,8 @@
-//! Accès HTTP réel au four via ureq (implémentation de `application::ports::OvenGateway`).
+//! Real HTTP access to the oven via ureq (implementation of `application::ports::OvenGateway`).
 //!
-//! Le module Wi-Fi HF-LPB100 du four est capricieux : un seul `ureq::Agent`
-//! est créé et réutilisé, et le séquencement des requêtes (intervalles minimaux)
-//! est de la responsabilité de l'orchestrateur, pas de ce passe-plat.
+//! The oven's HF-LPB100 Wi-Fi module is finicky: a single `ureq::Agent`
+//! is created and reused, and request sequencing (minimum intervals)
+//! is the orchestrator's responsibility, not this pass-through's.
 
 use crate::application::ports::OvenGateway;
 use crate::domain::codec;
@@ -11,24 +11,24 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-/// Seuil (échecs consécutifs de lecture) à partir duquel le log passe en warn.
+/// Threshold (consecutive read failures) from which the log escalates to warn.
 const READ_KO_WARN_AFTER: u32 = 3;
 
-/// Passe-plat HTTP vers l'API simply-Fi du four.
+/// HTTP pass-through to the oven's simply-Fi API.
 pub struct OvenHttpGateway {
     agent: ureq::Agent,
     host: String,
     port: u16,
     key: Vec<u8>,
-    /// Échecs consécutifs de lecture (pour échelonner le log read KO) ;
-    /// compteur local de logging, sans effet sur la logique métier.
+    /// Consecutive read failures (to grade the read KO log);
+    /// local logging counter, with no effect on business logic.
     read_failures: AtomicU32,
     #[allow(dead_code)]
     timeout_secs: u64,
 }
 
 impl OvenHttpGateway {
-    /// Un seul Agent, timeout global, réutilisé pour toutes les requêtes.
+    /// A single Agent, global timeout, reused for all requests.
     pub fn new(host: impl Into<String>, port: u16, key: &str, timeout_secs: u64) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(timeout_secs))
@@ -43,30 +43,30 @@ impl OvenHttpGateway {
         }
     }
 
-    /// URL de lecture (pur, testable).
+    /// Read URL (pure, testable).
     pub fn read_url(host: &str, port: u16) -> String {
         format!("http://{host}:{port}/http-read.json?encrypted=1")
     }
 
-    /// URL d'écriture avec la query chiffrée en hex (pur, testable).
+    /// Write URL with the query encrypted as hex (pure, testable).
     pub fn write_url(host: &str, port: u16, encrypted_hex: &str) -> String {
         format!("http://{host}:{port}/http-write.json?encrypted=1&data={encrypted_hex}")
     }
 
-    /// Corps de http-read -> JSON : octets utiles, déchiffrés XOR si hex,
-    /// puis parsés (pur, testable).
+    /// http-read body -> JSON: useful bytes, XOR-decrypted if hex,
+    /// then parsed (pure, testable).
     pub fn decode_read_body(body: &str, key: &[u8]) -> Result<Value> {
         let bytes = codec::parse_body_to_bytes(body)?;
-        // Si le corps est déjà du JSON clair on le garde tel quel, sinon on déchiffre.
+        // If the body is already plain JSON keep it as-is, otherwise decrypt.
         let plain = if bytes.starts_with(b"{") || bytes.starts_with(b"[") {
             bytes
         } else {
             codec::xor_cipher(&bytes, key)
         };
-        serde_json::from_slice(&plain).context("réponse du four illisible (JSON invalide)")
+        serde_json::from_slice(&plain).context("unreadable oven response (invalid JSON)")
     }
 
-    /// Corps de http-write -> réponse brute du four, nettoyée (pur, testable).
+    /// http-write body -> raw oven response, trimmed (pure, testable).
     pub fn decode_write_body(body: &str) -> Result<String> {
         let bytes = codec::parse_body_to_bytes(body)?;
         Ok(String::from_utf8_lossy(&bytes).trim().to_string())
@@ -77,37 +77,37 @@ impl OvenHttpGateway {
             .agent
             .get(url)
             .call()
-            .with_context(|| format!("{what} : requête vers {url}"))?;
+            .with_context(|| format!("{what}: request to {url}"))?;
         response
             .into_string()
-            .with_context(|| format!("{what} : corps non UTF-8"))
+            .with_context(|| format!("{what}: body is not UTF-8"))
     }
 }
 
 impl OvenGateway for OvenHttpGateway {
-    /// GET /http-read.json?encrypted=1 -> JSON de l'état du four.
+    /// GET /http-read.json?encrypted=1 -> JSON of the oven state.
     fn read_status(&self) -> Result<Value> {
         let url = Self::read_url(&self.host, self.port);
         match Self::decode_read_body(&self.fetch_body(&url, "http-read")?, &self.key) {
             Ok(value) => {
                 if self.read_failures.swap(0, Ordering::Relaxed) > 0 {
-                    log::info!("four : read OK, le four répond de nouveau");
+                    log::info!("oven: read OK, the oven responds again");
                 }
                 Ok(value)
             }
             Err(e) => {
                 let n = self.read_failures.fetch_add(1, Ordering::Relaxed) + 1;
                 if n >= READ_KO_WARN_AFTER {
-                    log::warn!("four : read KO ({n}e échec consécutif) : {e:#}");
+                    log::warn!("oven: read KO (consecutive failure #{n}): {e:#}");
                 } else {
-                    log::debug!("four : read KO ({n}e échec consécutif) : {e:#}");
+                    log::debug!("oven: read KO (consecutive failure #{n}): {e:#}");
                 }
                 Err(e)
             }
         }
     }
 
-    /// GET /http-write.json?encrypted=1&data=<hex> -> réponse brute (string trim).
+    /// GET /http-write.json?encrypted=1&data=<hex> -> raw response (trimmed string).
     fn write(&self, query: &str) -> Result<String> {
         let hex = codec::encrypt_hex(query, &self.key);
         let url = Self::write_url(&self.host, self.port, &hex);
@@ -120,7 +120,7 @@ impl OvenGateway for OvenHttpGateway {
 mod tests {
     use super::*;
 
-    // Notre four : clé "0000000000000000" (XOR avec '0' par octet).
+    // Our oven: key "0000000000000000" (XOR with '0' per byte).
     const KEY: &[u8] = b"0000000000000000";
 
     #[test]
@@ -139,7 +139,7 @@ mod tests {
             url,
             format!("http://192.168.2.11:80/http-write.json?encrypted=1&data={hex}")
         );
-        // La query chiffrée doit être en hexadécimal majuscule.
+        // The encrypted query must be uppercase hexadecimal.
         assert!(hex
             .chars()
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase()));
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn decode_read_encrypted_hex() {
-        // Corps réel : hex XORé de l'état JSON -> déchiffré avec la clé.
+        // Real body: XORed hex of the JSON state -> decrypted with the key.
         let plain = r#"{"TempRead":210,"TempSet":1800,"Program":"7"}"#;
         let body = codec::encrypt_hex(plain, KEY);
         let v = OvenHttpGateway::decode_read_body(&body, KEY).unwrap();

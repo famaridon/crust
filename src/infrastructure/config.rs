@@ -1,9 +1,9 @@
-//! Configuration du bridge : variables d'environnement avec défauts.
+//! Bridge configuration: environment variables with defaults.
 //!
-//! La lecture de l'env est injectable (`from_sources`) pour tester sans muter
-//! les variables d'environnement réelles du processus.
+//! Reading the env is injectable (`from_sources`) so tests run without mutating
+//! the real environment variables of the process.
 
-/// Configuration complète du bridge.
+/// Complete bridge configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub oven_host: String,
@@ -19,19 +19,19 @@ pub struct Config {
     pub poll_secs: u64,
     pub request_gap_secs: u64,
     pub timeout_secs: u64,
-    /// Nombre de retries d'une écriture en erreur transport (0 = pas de retry).
+    /// Number of retries of a write that failed with a transport error (0 = no retry).
     pub write_retries: u32,
 }
 
 impl Config {
-    /// Configuration réelle, depuis l'environnement du processus.
+    /// Real configuration, from the process environment.
     pub fn from_env() -> Self {
-        // Closure (et non std::env::var direct) pour satisfaire le HRTB de from_sources.
+        // Closure (not std::env::var directly) to satisfy the HRTB of from_sources.
         Self::from_sources(|k| std::env::var(k))
     }
 
-    /// Charge la config depuis une source clé -> valeur injectable.
-    /// Une variable absente, vide ou non parsable retombe sur son défaut.
+    /// Loads the config from an injectable key -> value source.
+    /// A missing, empty or unparsable variable falls back to its default.
     pub fn from_sources<E>(get: impl Fn(&str) -> Result<String, E>) -> Self {
         let string = |k: &str, default: &str| -> String {
             match get(k) {
@@ -76,7 +76,7 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    /// Source d'env de test : HashMap (absence de clé = Err, comme std::env::var).
+    /// Test env source: HashMap (missing key = Err, like std::env::var).
     fn source(vars: &[(&str, &str)]) -> impl Fn(&str) -> Result<String, std::env::VarError> {
         let map: HashMap<String, String> = vars
             .iter()
@@ -141,11 +141,11 @@ mod tests {
     #[test]
     fn invalid_numbers_fall_back_to_defaults() {
         let cfg = Config::from_sources(source(&[
-            ("OVEN_PORT", "pas_un_nombre"),
+            ("OVEN_PORT", "not_a_number"),
             ("MQTT_PORT", ""),
             ("POLL_SECS", "-5"),
             ("HTTP_TIMEOUT_SECS", "1.5"),
-            ("WRITE_RETRIES", "beaucoup"),
+            ("WRITE_RETRIES", "many"),
         ]));
         assert_eq!(cfg.oven_port, 80);
         assert_eq!(cfg.mqtt_port, 1883);
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn empty_and_whitespace_values() {
-        // Valeur vide -> défaut ; valeur avec espaces -> tronquée.
+        // Empty value -> default ; value with whitespace -> trimmed.
         let cfg = Config::from_sources(source(&[("OVEN_HOST", "  "), ("DEVICE_ID", " four1 ")]));
         assert_eq!(cfg.oven_host, "192.168.2.11");
         assert_eq!(cfg.device_id, "four1");

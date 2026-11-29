@@ -1,7 +1,7 @@
-//! Couche application : cas d'usage du bridge (poll périodique + exécution des commandes).
+//! Application layer: bridge use cases (periodic poll + command execution).
 //!
-//! Le temps est injecté (`now: Instant`) : aucun sleep, aucun `Instant::now()` ici ;
-//! la boucle réelle et les temporisations restent dans `main.rs`.
+//! Time is injected (`now: Instant`): no sleep, no `Instant::now()` here;
+//! the real loop and the delays stay in `main.rs`.
 
 pub mod orchestrator;
 pub mod ports;

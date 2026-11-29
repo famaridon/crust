@@ -1,125 +1,125 @@
-# Reverse engineering d'un four Candy / Rosières simply-Fi — méthodologie
+# Reverse engineering a Candy / Rosières simply-Fi oven — methodology
 
-> Comment on est arrivé au contrôle full local du four **Rosières RFZ7970IN-E** (2025-2026),
-> et comment reproduire la démarche sur un autre appareil simply-Fi (Candy, Hoover, Rosières).
-> Résultats et référence technique : voir `protocol.md` et `notes-four-rosieres.md`.
+> How we got full local control of the **Rosières RFZ7970IN-E** oven (2025-2026),
+> and how to repeat the process on another simply-Fi appliance (Candy, Hoover, Rosières).
+> Results and technical reference: see `protocol.md` and `notes-four-rosieres.md`.
 
-## 0. Postulat de départ
+## 0. Starting assumptions
 
-- L'app mobile est un rebrand (Rosières E-Picurien = stack Candy simply-Fi, groupe Haier Europe).
-- Le module Wi-Fi (ici **HF-LPB100**, Shanghai High-Flying) expose une **API HTTP locale**
-  sur le port 80 : `/http-read.json` (télémétrie) et `/http-write.json` (commandes).
-- Le chiffrement est un simple **XOR avec une clé de 16 caractères** — pas d'authentification,
-  pas de TLS : tout est attaquable sans toucher au cloud.
-- Les intégrations Home Assistant existantes sont **lecture seule pour les fours** :
-  tout le contrôle doit être découvert soi-même.
+- The mobile app is a rebrand (Rosières E-Picurien = Candy simply-Fi stack, Haier Europe group).
+- The Wi-Fi module (here **HF-LPB100**, Shanghai High-Flying) exposes a **local HTTP API**
+  on port 80: `/http-read.json` (telemetry) and `/http-write.json` (commands).
+- The encryption is a simple **XOR with a 16-character key** — no authentication,
+  no TLS: everything is attackable without touching the cloud.
+- The existing Home Assistant integrations are **read-only for ovens**:
+  all control must be discovered by yourself.
 
-## 1. Phase 1 — Reconnexion Wi-Fi sans l'app (voir protocol.md § 3)
+## 1. Phase 1 — Wi-Fi reconnection without the app (see protocol.md § 3)
 
-1. Mode appairage au bandeau (EXTRA → RESET → SELECT) → SoftAP ouvert `WIFIOVEN-xxxx`.
-2. La clé XOR de la trame de config = **8 derniers caractères du SSID SoftAP répétés ×2**
-   (découvert dans le code décompilé de l'APK, `CandySecurityUtility.calculateEncriptionKeyForConf`).
-3. Push de `NTW_MODE=3&SSID=...&PASSWORD=...&ENCRYPT_KEY=0000000000000000` chiffré sur
+1. Pairing mode from the control panel (EXTRA → RESET → SELECT) → open SoftAP `WIFIOVEN-xxxx`.
+2. The XOR key of the config frame = **last 8 characters of the SoftAP SSID repeated ×2**
+   (discovered in the decompiled APK code, `CandySecurityUtility.calculateEncriptionKeyForConf`).
+3. Push `NTW_MODE=3&SSID=...&PASSWORD=...&ENCRYPT_KEY=0000000000000000` encrypted to
    `http://192.168.0.1/http-config.json`.
-4. **Astuce clé : `ENCRYPT_KEY=0000000000000000`** → toutes les réponses futures sont XOR 0x30,
-   trivialement décodables, et on supprime le problème de gestion de clé aléatoire.
+4. **Key trick: `ENCRYPT_KEY=0000000000000000`** → all future responses are XOR 0x30,
+   trivially decodable, and the random-key management problem disappears.
 
-## 2. Phase 2 — Observation passive (lecture)
+## 2. Phase 2 — Passive observation (reading)
 
-- Poll `http-read.json` (jamais plus d'une requête / 15-25 s : le module plante sinon).
-- Identifier la sémantique des champs : `TempRead`/`TempSet` en dixièmes de °C,
+- Poll `http-read.json` (never more than one request per 15-25 s: the module crashes otherwise).
+- Identify the field semantics: `TempRead`/`TempSet` in tenths of °C,
   `StartStop`, `Selettore`/`Program`, `RemainingTimeProgr=65535`=idle, etc.
-- Croiser avec les dumps publics (issues ofalvai #9/#35/#309, discussion #279) pour les
-  valeurs d'autres firmwares — utile mais **jamais décisif** : chaque modèle diffère.
+- Cross-check with public dumps (issues ofalvai #9/#35/#309, discussion #279) for the
+  values of other firmwares — useful but **never decisive**: every model differs.
 
-## 3. Phase 3 — Écriture : méthode générale
+## 3. Phase 3 — Writing: general method
 
-1. Partir des trames publiées par la communauté (thread HA 136543, posts #195/#266) comme
-   **grammaire candidate**, pas comme vérité : `Write=1&Selettore=<S>&Program=<P>&TimeProgr=<min>&RecipeId=NULL&RecipeStep=0&StartStop=1`.
-2. Tester **en chiffré uniquement** (`encrypted=1&data=<hex XOR>` ; le clair renvoie BAD REQUEST).
-3. Règle d'or : **`{"response":"SUCCESS"} ne prouve rien** — le firmware acquitte tout puis
-   ignore silencieusement. Toujours relire le status après chaque write.
-4. Les trames de plus de ~120 caractères sont rejetées (limite d'URL du serveur embarqué).
-5. Tester les paramètres un par un pour isoler ce qui « latch » (ici `TempSet` latchait
-   en idle alors que `Program`/`StartStop` seuls étaient ignorés).
+1. Start from the frames published by the community (HA thread 136543, posts #195/#266) as
+   a **candidate grammar**, not as truth: `Write=1&Selettore=<S>&Program=<P>&TimeProgr=<min>&RecipeId=NULL&RecipeStep=0&StartStop=1`.
+2. Test **encrypted only** (`encrypted=1&data=<XOR hex>`; plaintext returns BAD REQUEST).
+3. Golden rule: **`{"response":"SUCCESS"}` proves nothing** — the firmware acks everything then
+   silently ignores it. Always re-read the status after every write.
+4. Frames longer than ~120 characters are rejected (URL limit of the embedded server).
+5. Test parameters one by one to isolate what "latches" (here `TempSet` latched
+   while idle whereas `Program`/`StartStop` alone were ignored).
 
-### Découverte du TempSet (pensé impossible par la communauté)
-- Échec documenté public : TempSet dans une trame **invalide** → SUCCESS mais rien.
-- Ce qui marchait : TempSet **dans une trame de start valide**, ou seul **pendant** une
-  cuisson, ou latché en idle avant un start. Leçon : **tester chaque paramètre en le
-  combinant avec une trame déjà validée**, pas seul.
+### The TempSet discovery (thought impossible by the community)
+- Publicly documented failure: TempSet in an **invalid** frame → SUCCESS but nothing happens.
+- What worked: TempSet **inside a valid start frame**, or alone **during** a
+  cooking cycle, or latched while idle before a start. Lesson: **test each parameter by
+  combining it with an already-validated frame**, not by itself.
 
-## 4. Phase 4 — Retrouver la liste des programmes (la procédure reproductible)
+## 4. Phase 4 — Recovering the program list (the reproducible procedure)
 
-### 4.1 Sources à épuiser d'abord (rapides, mais souvent fausses pour votre modèle)
-1. **Trames sniffées par la communauté** (forum HA, GitHub) — valider une seule paire d'abord ;
-   si elle passe, tester les autres. Sur RFZ7970IN-E, une seule correspondait (et encore :
-   c'était un programme « aliment », pas une convection).
-2. **APK de l'app** (miroirs APKPure/APKFab) :
-   - `assets/candy_database.sql` (SQLite malgré l'extension) → tables `programs`,
-     `parameters`, `parameters_for_programs` → codes `program_number` / `selector_position`,
-     températures par défaut et plages.
-   - `baksmali`/`apktool` sur `classes.dex` → classes `CandyOvenStatus`, `CandyOvenCommand`
-     : noms exacts des champs d'écriture.
-   - ⚠️ Limite constatée : la vraie liste des programmes est **téléchargée du cloud à
-     l'appairage** ; la base locale est un fallback qui ne correspond pas forcément
-     (2 numérotations sur 3 étaient fausses pour ce four).
+### 4.1 Sources to exhaust first (fast, but often wrong for your model)
+1. **Frames sniffed by the community** (HA forum, GitHub) — validate a single pair first;
+   if it goes through, test the others. On RFZ7970IN-E, only one matched (and even then:
+   it was a "food" program, not a convection mode).
+2. **The app's APK** (APKPure/APKFab mirrors):
+   - `assets/candy_database.sql` (SQLite despite the extension) → `programs`,
+     `parameters`, `parameters_for_programs` tables → `program_number` / `selector_position`
+     codes, default temperatures and ranges.
+   - `baksmali`/`apktool` on `classes.dex` → `CandyOvenStatus`, `CandyOvenCommand`
+     classes: exact names of the write fields.
+   - ⚠️ Known limitation: the real program list is **downloaded from the cloud at
+     pairing time**; the local database is a fallback that may not match
+     (2 out of 3 numbering schemes were wrong for this oven).
 
-### 4.2 Méthode décisive : capture au bandeau (0 risque, 15 min, vérité terrain)
+### 4.2 The decisive method: capture from the control panel (zero risk, 15 min, ground truth)
 
-Principe : **les vrais codes sont dans `statusForno` quand une cuisson tourne réellement**.
-On fait démarrer chaque mode par le bandeau pendant qu'une sonde logue le status.
+Principle: **the real codes are in `statusForno` while a cooking session is actually running**.
+Start each mode from the panel while a probe logs the status.
 
-1. Basculer le four en mode **Read** (menu EXTRA → icône Wi-Fi → Read → SELECT) :
-   le bandeau redevient maître, et la lecture à distance continue de fonctionner.
-2. Lancer la sonde (script `docs/scripts/sel_probe.sh` : poll `http-read.json` toutes les ~18 s,
-   log horodaté des seuls changements) :
+1. Switch the oven to **Read** mode (EXTRA menu → Wi-Fi icon → Read → SELECT):
+   the panel becomes the master again, and remote reading keeps working.
+2. Start the probe (script `docs/scripts/sel_probe.sh`: polls `http-read.json` every ~18 s,
+   timestamped log of changes only):
    ```bash
-   bash docs/scripts/sel_probe.sh   # log : /tmp/sel_probe.log
+   bash docs/scripts/sel_probe.sh   # log: /tmp/sel_probe.log
    ```
-3. Au bandeau, **démarrer chaque mode ~20-30 s puis annuler**, dans l'ordre de la plaque
-   du bandeau. Noter la liste des noms dans l'ordre (photographier la plaque !).
-4. Corréler le log horodaté avec l'ordre des modes : chaque plage `SS=1 Sel=X Prog=Y
-   TempSet=Z` = le code du mode correspondant.
-5. **Ne pas tester la pyrolyse / nettoyage** (verrouillage de porte) — son code peut
-   rester inconnu ou être déduit d'un test unique très court une fois le four froid.
-6. Repasser le four en mode **On** pour rendre les writes possibles.
+3. From the panel, **start each mode for ~20-30 s then cancel**, in the order printed on
+   the control panel. Write down the list of names in order (photograph the panel!).
+4. Correlate the timestamped log with the order of the modes: each range `SS=1 Sel=X Prog=Y
+   TempSet=Z` = the code of the corresponding mode.
+5. **Do not test pyrolysis / cleaning** (door lock) — its code can stay unknown or be
+   inferred from a single very short test once the oven is cold.
+6. Put the oven back into **On** mode to allow writes again.
 
-### 4.3 Validation remote des codes trouvés
+### 4.3 Remote validation of the captured codes
 
-Pour chaque paire (S, P) capturée :
+For each captured (S, P) pair:
 ```
 Start  : Write=1&Selettore=<S>&Program=<P>&TimeProgr=30&RecipeId=NULL&RecipeStep=0&StartStop=1
 Stop   : Write=1&StartStop=0
 ```
-- Attendre ≥ 15-25 s entre requêtes ; relire le status après chaque write.
-- Faire confirmer l'affichage du bandeau par une personne devant le four (le status
-  du module seul ne dit pas ce que le four exécute vraiment — cf. SUCCESS ≠ appliqué).
+- Wait ≥ 15-25 s between requests; re-read the status after each write.
+- Have someone in front of the oven confirm what the panel displays (the module's status
+  alone does not say what the oven is really doing — see SUCCESS ≠ applied).
 
-### 4.4 Si certains modes refusent de démarrer
-- Vérifier que le four est en mode **On** (icône fixe) : en Read, les writes sont refusés.
-- Certains programmes peuvent être bloqués cavité chaude (à re-tester à froid — cf.
-  `docs/scripts/sweep_cold.sh` qui attend `TempRead < 45 °C` avant de balayer).
-- `Program=1` = « relancer le dernier programme » sur ce firmware.
-- Le balayage exhaustif (`sweep_programs*.sh`) reste utile en dernier recours, mais il
-  est bruyant (démarre vraiment les fours) : la capture au bandeau est toujours préférable.
+### 4.4 If some modes refuse to start
+- Check the oven is in **On** mode (steady icon): in Read, writes are refused.
+- Some programs may be blocked while the cavity is hot (retest cold — see
+  `docs/scripts/sweep_cold.sh`, which waits for `TempRead < 45 °C` before sweeping).
+- `Program=1` = "restart the last program" on this firmware.
+- Exhaustive sweeping (`sweep_programs*.sh`) remains useful as a last resort, but it
+  is noisy (really starts the oven): panel capture is always preferable.
 
-## 5. Outils
+## 5. Tools
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `tools/simplyfi.py` | read/write/stats (bigmoby v2.1.0, copié ici pour survivre à /tmp) |
-| `docs/scripts/sel_probe.sh` | sonde de mapping (poll horodaté des changements de status) |
-| `docs/scripts/sweep_programs.sh` / `2` / `3` | balayages de paires (Selettore:Program) avec stop auto |
-| `docs/scripts/sweep_cold.sh` | balayage après refroidissement (< 45 °C) |
-| `capture_mapping.log` | log réel de la capture du mapping RFZ7970IN-E |
-| `/tmp/apkdig/` (session) | APK Rosières 2.9.1 + `candy_database.sql` + décompilation smali |
+| `tools/simplyfi.py` | read/write/stats (bigmoby v2.1.0, copied here to survive /tmp) |
+| `docs/scripts/sel_probe.sh` | mapping probe (timestamped polling of status changes) |
+| `docs/scripts/sweep_programs.sh` / `2` / `3` | sweeps of (Selettore:Program) pairs with auto stop |
+| `docs/scripts/sweep_cold.sh` | sweep after cool-down (< 45 °C) |
+| `capture_mapping.log` | actual log of the RFZ7970IN-E mapping capture |
+| `/tmp/apkdig/` (session) | Rosières APK 2.9.1 + `candy_database.sql` + smali decompilation |
 
-## 6. Bilan (ce que cette méthode a rendu possible)
+## 6. Outcome (what this method made possible)
 
-- Reconnexion Wi-Fi 100 % locale, sans app ni cloud ✅
-- Lecture télémétrie complète ✅
-- Start/stop à distance ✅ (jamais démontré publiquement pour un four à cette date)
-- Sélection des 11 modes de cuisson à distance ✅
-- **Température personnalisée à distance ✅** (pensée impossible par la communauté)
-- Reste : départ différé (DelayStart), TimeProgr, pyrolyse — à explorer avec les mêmes méthodes.
+- 100 % local Wi-Fi reconnection, no app or cloud ✅
+- Full telemetry reading ✅
+- Remote start/stop ✅ (never publicly demonstrated for an oven at that date)
+- Remote selection of the 11 cooking modes ✅
+- **Remote custom temperature ✅** (thought impossible by the community)
+- Remaining: delayed start (DelayStart), TimeProgr, pyrolysis — to explore with the same methods.
