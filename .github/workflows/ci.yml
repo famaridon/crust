@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: crust
+        working-directory: .
     steps:
       - name: Checkout the repository
         uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crust
+          workspaces: .
 
       - name: Check formatting (cargo fmt)
         run: cargo fmt --check
@@ -57,7 +57,7 @@ jobs:
       - name: Construire l'image (sans push)
         uses: docker/build-push-action@v6
         with:
-          context: crust
+          context: .
           load: true
           tags: crust:ci
           cache-from: type=gha

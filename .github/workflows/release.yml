@@ -53,7 +53,7 @@ jobs:
       - name: Construire et pousser l'image (amd64 + arm64)
         uses: docker/build-push-action@v6
         with:
-          context: crust
+          context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -68,7 +68,7 @@ jobs:
       contents: write
     defaults:
       run:
-        working-directory: crust
+        working-directory: .
     steps:
       - name: Checkout the repository
         uses: actions/checkout@v4
@@ -79,7 +79,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crust
+          workspaces: .
 
       - name: Compiler en release
         run: cargo build --release
@@ -88,11 +88,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: crust-x86_64-unknown-linux-gnu
-          path: crust/target/release/crust
+          path: target/release/crust
           if-no-files-found: error
 
       - name: Attach the binary to the release (if tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: crust/target/release/crust
+          files: target/release/crust
