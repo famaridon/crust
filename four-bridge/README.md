@@ -1,0 +1,116 @@
+# four-bridge
+
+Bridge MQTT ↔ API locale Candy simply-Fi pour le four **Rosières RFZ7970IN-E**
+(module Wi-Fi HF-LPB100, chiffrement XOR simply-Fi).
+
+Le bridge expose le four dans **Home Assistant** via MQTT discovery : lecture
+périodique de l'état (température, consigne, temps restant, programme...),
+commandes (démarrage, arrêt, consigne de température, query brute).
+
+L'architecture (domain / application / infrastructure) est décrite dans
+[`ARCHITECTURE.md`](ARCHITECTURE.md) ; le protocole du four (chiffrement,
+endpoints, pièges) est documenté dans [`../protocol.md`](../protocol.md).
+
+## Schéma
+
+```
+┌──────────────┐  HTTP (XOR simply-Fi)  ┌─────────────┐   MQTT   ┌──────────┐      ┌────────────────┐
+│ Four Rosières│◄──────────────────────►│  four-bridge │◄────────►│  Broker  │◄────►│ Home Assistant │
+│  RFZ7970IN-E │  /http-read.json       │   (Rust)     │          │ (Mosquitto)      │  (discovery)   │
+└──────────────┘  /http-write.json      └─────────────┘          └──────────┘      └────────────────┘
+                 192.168.2.11:80                    1883
+```
+
+Le bridge ne fait qu'**initier** des connexions sortantes (HTTP vers le four,
+TCP vers le broker) : rien à exposer sur le réseau.
+
+## Topics MQTT
+
+Base par défaut `four`, id par défaut `oven` (`MQTT_BASE` / `DEVICE_ID`) :
+
+| Topic | Sens | Contenu |
+|---|---|---|
+| `four/oven/status` | bridge → HA | état JSON complet du four (retain), enrichi de `ProgramName` |
+| `four/oven/avail` | bridge → HA | `online` / `offline` (retain, LWT `offline`) |
+| `four/oven/write_result` | bridge → HA | résultat de la dernière écriture : `{"query": ..., "response": ...}` ou `{"query": ..., "error": ...}` |
+| `four/oven/cmnd/start` | HA → bridge | JSON `{"selettore": 7, "program": 8, "temp_c": 180, "time_s": 3600, "delay_min": 0}` |
+| `four/oven/cmnd/stop` | HA → bridge | payload ignoré, arrête le four |
+| `four/oven/cmnd/temp` | HA → bridge | consigne en °C (ex. `200`) |
+| `four/oven/cmnd/raw` | HA → bridge | query claire passée telle quelle (avancé) |
+
+Exemples avec `mosquitto_pub` :
+
+```sh
+# Démarrer : sélecteur 7, programme 8, 180 °C, 1 h, sans départ différé
+mosquitto_pub -h broker -t four/oven/cmnd/start \
+  -m '{"selettore":7,"program":8,"temp_c":180,"time_s":3600,"delay_min":0}'
+
+# Arrêter
+mosquitto_pub -h broker -t four/oven/cmnd/stop -m 1
+
+# Changer la consigne
+mosquitto_pub -h broker -t four/oven/cmnd/temp -m 200
+
+# Query brute (avancé)
+mosquitto_pub -h broker -t four/oven/cmnd/raw -m 'Write=1&StartStop=0'
+```
+
+## Entités MQTT discovery (Home Assistant)
+
+Préfixe `homeassistant` (`HA_DISCOVERY_PREFIX`), device
+`Four Rosières RFZ7970IN-E` (identifiant `four_oven`) :
+
+- Capteurs : `temp_read` (Température, °C), `temp_set` (Consigne, °C),
+  `remaining_time` (Temps restant, s), `delay_start` (Départ différé, min),
+  `program`, `program_name` (Mode), `selettore` (Sélecteur),
+  `start_stop` (En fonctionnement, on/off), `door_lock` (Porte verrouillée,
+  on/off), `wifi_state` (État Wi-Fi).
+- Bouton : `stop`.
+
+Toutes les entités lisent le JSON de `four/oven/status` via `value_template`
+et partagent `four/oven/avail` comme topic de disponibilité.
+
+## Configuration (variables d'environnement)
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `OVEN_HOST` | `192.168.2.11` | IP du four |
+| `OVEN_PORT` | `80` | port HTTP du four |
+| `ENCRYPT_KEY` | `0000000000000000` | clé XOR simply-Fi du four |
+| `MQTT_HOST` | `127.0.0.1` | broker MQTT |
+| `MQTT_PORT` | `1883` | port du broker |
+| `MQTT_USERNAME` / `MQTT_PASSWORD` | (aucun) | identifiants MQTT optionnels |
+| `MQTT_BASE` | `four` | préfixe des topics |
+| `DEVICE_ID` | `oven` | identifiant du four dans les topics |
+| `HA_DISCOVERY_PREFIX` | `homeassistant` | préfixe discovery HA |
+| `POLL_SECS` | `20` | intervalle entre lectures d'état |
+| `REQUEST_GAP_SECS` | `15` | intervalle minimal entre **toutes** requêtes HTTP |
+| `HTTP_TIMEOUT_SECS` | `10` | timeout HTTP vers le four |
+
+## Lancement
+
+### Docker
+
+```sh
+docker compose up -d --build
+```
+
+Adapter les valeurs de `environment` dans `docker-compose.yml` ; si le broker
+et le four sont sur le LAN, décommenter `network_mode: host`.
+
+### Cargo (développement)
+
+```sh
+MQTT_HOST=192.168.2.2 OVEN_HOST=192.168.2.11 cargo run --release
+```
+
+## ⚠️ Avertissements protocole
+
+- **Ne pas réduire `REQUEST_GAP_SECS`** : le module Wi-Fi HF-LPB100 du four est
+  capricieux et cesse de répondre si les requêtes sont trop rapprochées. Toutes
+  les requêtes HTTP (poll et commandes) passent par une file unique sérialisée.
+- **`SUCCESS` ≠ appliqué** : le four répond parfois `SUCCESS` sans appliquer la
+  commande (notamment si l'état ne le permet pas, porte ouverte, pyrolyse...).
+  Vérifier l'état réel via le topic `status` (re-poll automatique juste après
+  une écriture) et le résultat sur `write_result`.
+- La documentation complète du protocole est dans [`../protocol.md`](../protocol.md).

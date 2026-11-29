@@ -1,0 +1,24 @@
+services:
+  four-bridge:
+    build: .
+    image: four-bridge
+    restart: unless-stopped
+    environment:
+      # Four (API locale simply-Fi)
+      OVEN_HOST: "192.168.2.11"
+      # OVEN_PORT: "80"
+      ENCRYPT_KEY: "0000000000000000"
+      # Broker MQTT
+      MQTT_HOST: "192.168.2.2"
+      MQTT_PORT: "1883"
+      # MQTT_USERNAME: "user"          # optionnel
+      # MQTT_PASSWORD: "secret"        # optionnel
+      MQTT_BASE: "four"
+      # DEVICE_ID: "oven"              # optionnel
+      # Timing (ne pas réduire REQUEST_GAP_SECS : module Wi-Fi du four fragile)
+      POLL_SECS: "20"
+      REQUEST_GAP_SECS: "15"
+      # HTTP_TIMEOUT_SECS: "10"        # optionnel
+    # Le four et le broker étant sur le LAN, le mode host évite d'ajuster
+    # les adresses pour le réseau bridge de Docker :
+    # network_mode: host
