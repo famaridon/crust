@@ -58,11 +58,17 @@ fn run() -> anyhow::Result<()> {
     sink.set_availability(true);
     Discovery::new(&cfg.discovery_prefix, &cfg.base, &cfg.device_id).publish_all(&client);
 
-    let mut orchestrator =
-        Orchestrator::new(gateway, sink, rx, cfg.poll_secs, cfg.request_gap_secs);
+    let mut orchestrator = Orchestrator::new(
+        gateway,
+        sink,
+        rx,
+        cfg.poll_secs,
+        cfg.request_gap_secs,
+        cfg.write_retries,
+    );
 
     log::info!(
-        "four-bridge démarré : four={}:{} mqtt={}:{} base={} id={} poll={}s gap={}s",
+        "four-bridge démarré : four={}:{} mqtt={}:{} base={} id={} poll={}s gap={}s write_retries={}",
         cfg.oven_host,
         cfg.oven_port,
         cfg.mqtt_host,
@@ -70,7 +76,8 @@ fn run() -> anyhow::Result<()> {
         cfg.base,
         cfg.device_id,
         cfg.poll_secs,
-        cfg.request_gap_secs
+        cfg.request_gap_secs,
+        cfg.write_retries
     );
 
     loop {

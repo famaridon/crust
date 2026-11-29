@@ -19,6 +19,9 @@ services:
       POLL_SECS: "20"
       REQUEST_GAP_SECS: "15"
       # HTTP_TIMEOUT_SECS: "10"        # optionnel
+      # Retries des writes en erreur transport (timeout, connexion refusée) :
+      # une réponse du four, même inattendue, n'est jamais retentée.
+      WRITE_RETRIES: "2"
       # Niveau de logs (error/warn/info/debug/trace)
       RUST_LOG: "info"
     logging:

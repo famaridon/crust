@@ -19,6 +19,8 @@ pub struct Config {
     pub poll_secs: u64,
     pub request_gap_secs: u64,
     pub timeout_secs: u64,
+    /// Nombre de retries d'une écriture en erreur transport (0 = pas de retry).
+    pub write_retries: u32,
 }
 
 impl Config {
@@ -64,6 +66,7 @@ impl Config {
             poll_secs: number("POLL_SECS", 20),
             request_gap_secs: number("REQUEST_GAP_SECS", 15),
             timeout_secs: number("HTTP_TIMEOUT_SECS", 10),
+            write_retries: number("WRITE_RETRIES", 2) as u32,
         }
     }
 }
@@ -98,6 +101,7 @@ mod tests {
         assert_eq!(cfg.poll_secs, 20);
         assert_eq!(cfg.request_gap_secs, 15);
         assert_eq!(cfg.timeout_secs, 10);
+        assert_eq!(cfg.write_retries, 2);
     }
 
     #[test]
@@ -116,6 +120,7 @@ mod tests {
             ("POLL_SECS", "5"),
             ("REQUEST_GAP_SECS", "30"),
             ("HTTP_TIMEOUT_SECS", "3"),
+            ("WRITE_RETRIES", "4"),
         ]));
         assert_eq!(cfg.oven_host, "10.0.0.42");
         assert_eq!(cfg.oven_port, 8080);
@@ -130,6 +135,7 @@ mod tests {
         assert_eq!(cfg.poll_secs, 5);
         assert_eq!(cfg.request_gap_secs, 30);
         assert_eq!(cfg.timeout_secs, 3);
+        assert_eq!(cfg.write_retries, 4);
     }
 
     #[test]
@@ -139,11 +145,13 @@ mod tests {
             ("MQTT_PORT", ""),
             ("POLL_SECS", "-5"),
             ("HTTP_TIMEOUT_SECS", "1.5"),
+            ("WRITE_RETRIES", "beaucoup"),
         ]));
         assert_eq!(cfg.oven_port, 80);
         assert_eq!(cfg.mqtt_port, 1883);
         assert_eq!(cfg.poll_secs, 20);
         assert_eq!(cfg.timeout_secs, 10);
+        assert_eq!(cfg.write_retries, 2);
     }
 
     #[test]

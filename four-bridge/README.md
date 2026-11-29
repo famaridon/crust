@@ -86,6 +86,7 @@ et partagent `four/oven/avail` comme topic de disponibilité.
 | `POLL_SECS` | `20` | intervalle entre lectures d'état |
 | `REQUEST_GAP_SECS` | `15` | intervalle minimal entre **toutes** requêtes HTTP |
 | `HTTP_TIMEOUT_SECS` | `10` | timeout HTTP vers le four |
+| `WRITE_RETRIES` | `2` | retries d'une écriture en erreur transport (0 = aucun) |
 
 ## Logs
 
@@ -141,6 +142,11 @@ MQTT_HOST=192.168.2.2 OVEN_HOST=192.168.2.11 cargo run --release
 - **Ne pas réduire `REQUEST_GAP_SECS`** : le module Wi-Fi HF-LPB100 du four est
   capricieux et cesse de répondre si les requêtes sont trop rapprochées. Toutes
   les requêtes HTTP (poll et commandes) passent par une file unique sérialisée.
+- **Sémantique des retries (`WRITE_RETRIES`)** : une écriture n'est retentée que si
+  `gateway.write` a renvoyé une **erreur transport** (timeout, connexion refusée,
+  réponse illisible). Une **réponse reçue** du four — même `BAD REQUEST` ou
+  inattendue — n'est jamais retentée, pour ne jamais redémarrer un four par
+  précaution. Chaque tentative respecte le `REQUEST_GAP_SECS`.
 - **`SUCCESS` ≠ appliqué** : le four répond parfois `SUCCESS` sans appliquer la
   commande (notamment si l'état ne le permet pas, porte ouverte, pyrolyse...).
   Vérifier l'état réel via le topic `status` (re-poll automatique juste après

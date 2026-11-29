@@ -11,12 +11,15 @@ pub trait OvenGateway: Send {
     fn write(&self, query: &str) -> anyhow::Result<String>;
 }
 
-/// Résultat d'une écriture, publié tel quel sur `write_result`.
+/// Résultat d'une écriture, publié tel quel sur `write_result` (une seule fois
+/// par commande, après succès ou épuisement des retries).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteResult {
     pub query: String,
     pub response: Option<String>,
     pub error: Option<String>,
+    /// Nombre total de tentatives effectuées pour cette commande (initiale + retries).
+    pub attempts: u32,
 }
 
 /// Sortie des événements (implémenté en réel par MQTT dans `infrastructure::mqtt`).

@@ -82,7 +82,8 @@ pub trait OvenGateway: Send {
     fn read_status(&self) -> anyhow::Result<serde_json::Value>;
     fn write(&self, query: &str) -> anyhow::Result<String>;   // réponse brute du four
 }
-pub struct WriteResult { pub query: String, pub response: Option<String>, pub error: Option<String> }
+pub struct WriteResult { pub query: String, pub response: Option<String>, pub error: Option<String>, pub attempts: u32 }
+// attempts = nombre total de tentatives (initiale + retries) pour cette commande.
 pub trait EventSink: Send {
     fn publish_status(&self, status: &OvenStatus);
     fn publish_write_result(&self, result: &WriteResult);
@@ -92,27 +93,42 @@ pub trait EventSink: Send {
 
 ### application::orchestrator
 ```rust
-pub struct Orchestrator { /* gateway, sink, command_rx, poll_secs, request_gap_secs, état interne */ }
+pub struct Orchestrator { /* gateway, sink, command_rx, poll_secs, request_gap_secs, write_retries, état interne */ }
 impl Orchestrator {
     pub fn new(gateway: Box<dyn OvenGateway>, sink: Box<dyn EventSink>,
                command_rx: std::sync::mpsc::Receiver<OvenCommand>,
-               poll_secs: u64, request_gap_secs: u64) -> Self;
+               poll_secs: u64, request_gap_secs: u64, write_retries: u32) -> Self;
     /// Publie l'état si `now` >= prochain poll ; passe en offline après 3 échecs consécutifs, re-online ensuite.
     pub fn maybe_poll(&mut self, now: std::time::Instant);
-    /// Si une commande est arrivée (try_recv), l'exécute via build_query + gateway.write,
-    /// publie WriteResult, puis bloque le prochain poll jusqu'à now + request_gap_secs.
+    /// Retente d'abord une écriture en erreur transport (pending_retry, prioritaire
+    /// sur la file), sinon exécute une commande arrivée (try_recv) via build_query +
+    /// gateway.write, puis bloque le prochain poll jusqu'à now + request_gap_secs.
     pub fn poll_command(&mut self, now: std::time::Instant);
 }
 ```
 - Le temps est **injected** (`now: Instant`) pour rester testable sans sleep.
 - Après une écriture réussie, forcer un poll immédiat au prochain tour (`next_poll = now`).
 
+**Règles de retry des écritures** (sécurité : on ne redémarre jamais un four par précaution) :
+- Seule une **erreur transport** (`gateway.write` -> Err : timeout, connexion refusée,
+  réponse illisible) déclenche un retry. Une **réponse reçue** — même BAD REQUEST,
+  READ ONLY ou texte inattendu — est définitive et n'est **jamais** retentée.
+- Chaque tentative (initiale ou retry) respecte l'invariant `last_request +
+  request_gap_secs` : après un échec, le retry est programmé à `now + request_gap_secs`
+  (`pending_retry.eligible_at`) et `poll_command` ne l'exécute qu'une fois cette date
+  atteinte. Aucune nouvelle commande de la file n'est consommée tant qu'un retry est
+  en attente (priorité au retry en cours).
+- `WriteResult` est publié **une seule fois** par commande : en cas de succès (quelle
+  que soit la tentative, avec `attempts` = tentatives effectuées), ou une fois toutes
+  les tentatives épuisées (`attempts` = tentatives effectuées, `error` = dernière
+  erreur préfixée « abandonné après N tentative(s) : »).
+
 ### infrastructure::config
 ```rust
 pub struct Config { pub oven_host: String, pub oven_port: u16, pub key: String,
     pub mqtt_host: String, pub mqtt_port: u16, pub mqtt_username: Option<String>, pub mqtt_password: Option<String>,
     pub base: String, pub device_id: String, pub discovery_prefix: String,
-    pub poll_secs: u64, pub request_gap_secs: u64, pub timeout_secs: u64 }
+    pub poll_secs: u64, pub request_gap_secs: u64, pub timeout_secs: u64, pub write_retries: u32 }
 impl Config {
     pub fn from_env() -> Self { Self::from_sources(std::env::var) }
     pub fn from_sources<E>(get: impl Fn(&str) -> Result<String, E>) -> Self;  // testable
@@ -120,7 +136,7 @@ impl Config {
 ```
 Défauts : OVEN_HOST=192.168.2.11, OVEN_PORT=80, ENCRYPT_KEY=0000000000000000, MQTT_HOST=127.0.0.1,
 MQTT_PORT=1883, MQTT_BASE=four, DEVICE_ID=oven, HA_DISCOVERY_PREFIX=homeassistant, POLL_SECS=20,
-REQUEST_GAP_SECS=15, HTTP_TIMEOUT_SECS=10.
+REQUEST_GAP_SECS=15, HTTP_TIMEOUT_SECS=10, WRITE_RETRIES=2.
 
 ### infrastructure::mqtt + discovery
 - Topics : `<base>/<id>/status` (retain, JSON enrichi), `<base>/<id>/avail` (retain, LWT offline),
