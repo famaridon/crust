@@ -1,0 +1,40 @@
+#!/bin/bash
+# Balayage Program=1..30 avec Selettore=3 (seul Selettore accepté à ce jour)
+IP=192.168.2.11
+KEY=0000000000000000
+cd ~/four
+TOOLS=tools/simplyfi.py
+
+parse() { echo "$1" | python3 -c "
+import sys,json
+try:
+    d=json.load(sys.stdin)['statusForno']
+    print(f\"SS={d['StartStop']} Sel={d['Selettore']} Prog={d['Program']} TempSet={d['TempSet']} TempRead={d['TempRead']}\")
+except Exception as e:
+    print('ERR',e)
+"; }
+
+read_status() {
+  for i in 1 2; do
+    out=$(python3 $TOOLS $IP read $KEY 2>/dev/null)
+    if [ -n "$out" ]; then parse "$out"; return 0; fi
+    sleep 15
+  done
+  echo "ERR-no-read"
+}
+
+send() { python3 $TOOLS $IP write $KEY "$1" >/dev/null 2>&1; }
+
+for P in $(seq 1 30); do
+  [ "$P" = "7" ] && { echo "P7 : connu (convection)"; continue; }
+  send "Write=1&Selettore=3&Program=$P&TimeProgr=30&RecipeId=NULL&RecipeStep=0&StartStop=1"
+  sleep 15
+  st=$(read_status)
+  echo "P$P -> $st"
+  case "$st" in
+    "SS=1 "*) send "Write=1&StartStop=0"; sleep 15; echo "   stopped -> $(read_status)";;
+  esac
+done
+echo "SWEEP2 DONE"
+sleep 10
+echo "final: $(read_status)"
