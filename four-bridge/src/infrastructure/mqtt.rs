@@ -75,7 +75,7 @@ impl MqttEventSink {
             .client
             .publish(topic, QoS::AtLeastOnce, retain, payload)
         {
-            eprintln!("mqtt : publication sur {topic} impossible : {e}");
+            log::warn!("mqtt : publication sur {topic} impossible : {e}");
         }
     }
 }
@@ -87,8 +87,20 @@ impl EventSink for MqttEventSink {
 
     fn publish_write_result(&self, result: &WriteResult) {
         let payload = match &result.response {
-            Some(response) => json!({ "query": result.query, "response": response }),
+            Some(response) => {
+                log::info!(
+                    "four : write OK : query={} réponse={}",
+                    result.query,
+                    response
+                );
+                json!({ "query": result.query, "response": response })
+            }
             None => {
+                log::warn!(
+                    "four : write KO : query={} erreur={}",
+                    result.query,
+                    result.error.clone().unwrap_or_default()
+                );
                 json!({ "query": result.query, "error": result.error.clone().unwrap_or_default() })
             }
         };
@@ -154,7 +166,7 @@ fn parse_start(payload: &str) -> Option<OvenCommand> {
 
 /// Thread d'écoute des événements MQTT : abonnement `cmnd/#` au ConnAck, puis
 /// transmission de chaque Publish vers le canal de commandes. Les payloads
-/// invalides sont loggés (stderr) et ignorés.
+/// invalides sont loggés (warn) et ignorés.
 pub fn spawn_command_listener(
     mut connection: Connection,
     client: Client,
@@ -164,13 +176,18 @@ pub fn spawn_command_listener(
     std::thread::Builder::new()
         .name("mqtt-events".to_string())
         .spawn(move || {
+            // rumqttc réémet l'erreur de connexion en boucle tant que le broker
+            // est injoignable : première occurrence en warn, suivantes en debug
+            // (sinon 10 logs/s et CPU à vide) ; remise à zéro à chaque (re)connexion.
+            let mut conn_errors: u32 = 0;
             for event in connection.iter() {
                 match event {
                     Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                        conn_errors = 0;
                         if let Err(e) =
                             client.subscribe(format!("{}#", topics.cmnd_prefix), QoS::AtLeastOnce)
                         {
-                            eprintln!("mqtt : abonnement cmnd impossible : {e}");
+                            log::error!("mqtt : abonnement cmnd impossible : {e}");
                         }
                     }
                     Ok(Event::Incoming(Packet::Publish(p))) => {
@@ -181,7 +198,7 @@ pub fn spawn_command_listener(
                                     let _ = tx.send(cmd);
                                 }
                                 None => {
-                                    eprintln!(
+                                    log::warn!(
                                         "mqtt : payload cmnd/{suffix} invalide, ignoré : {payload}"
                                     );
                                 }
@@ -190,9 +207,12 @@ pub fn spawn_command_listener(
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        // Backoff : rumqttc réémet l'erreur immédiatement en boucle
-                        // tant que le broker est injoignable — sinon 10 logs/s et CPU à vide.
-                        eprintln!("mqtt : {e}");
+                        if conn_errors == 0 {
+                            log::warn!("mqtt : connexion au broker impossible : {e}");
+                        } else {
+                            log::debug!("mqtt : {e}");
+                        }
+                        conn_errors = conn_errors.saturating_add(1);
                         std::thread::sleep(std::time::Duration::from_millis(500));
                     }
                 }

@@ -87,6 +87,38 @@ et partagent `four/oven/avail` comme topic de disponibilité.
 | `REQUEST_GAP_SECS` | `15` | intervalle minimal entre **toutes** requêtes HTTP |
 | `HTTP_TIMEOUT_SECS` | `10` | timeout HTTP vers le four |
 
+## Logs
+
+Le logging est structuré et multi-niveaux (`log` + `env_logger`, sorties sur
+stderr) ; le niveau se règle via la variable d'environnement `RUST_LOG`
+(défaut `info`) :
+
+```sh
+# Défaut : info
+cargo run
+
+# Débogage complet (détail des échecs read, erreurs MQTT répétées...)
+RUST_LOG=debug cargo run
+
+# Uniquement ce crate
+RUST_LOG=four_bridge=debug cargo run
+
+# Silencieux (erreurs seules)
+RUST_LOG=error cargo run
+```
+
+Correspondance niveau / événements :
+
+| Niveau | Événements |
+|---|---|
+| `error` | erreur fatale au démarrage, échec d'abonnement `cmnd/#` |
+| `warn` | échec de publication MQTT (status/avail/write_result/discovery), payload `cmnd` invalide (ignoré), première erreur de connexion au broker, write KO (query + erreur), read KO à partir du 3e échec consécutif |
+| `info` | démarrage (four/mqtt/base/id/poll/gap), write OK (query + réponse du four), retour de réponse du four après des échecs |
+| `debug` | read KO 1er/2e échec consécutif (détail), erreurs MQTT de connexion répétées (broker injoignable) |
+
+Dans Docker, `RUST_LOG` est fixé à `info` dans `docker-compose.yml` et les
+logs sont limités par rotation `json-file` (`max-size`/`max-file`).
+
 ## Lancement
 
 ### Docker

@@ -19,6 +19,13 @@ services:
       POLL_SECS: "20"
       REQUEST_GAP_SECS: "15"
       # HTTP_TIMEOUT_SECS: "10"        # optionnel
+      # Niveau de logs (error/warn/info/debug/trace)
+      RUST_LOG: "info"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # Le four et le broker étant sur le LAN, le mode host évite d'ajuster
     # les adresses pour le réseau bridge de Docker :
     # network_mode: host

@@ -155,7 +155,7 @@ impl Discovery {
     pub fn publish_all(&self, client: &Client) {
         for (topic, payload) in self.payloads() {
             if let Err(e) = client.publish(&topic, QoS::AtLeastOnce, true, payload) {
-                eprintln!("discovery : publication sur {topic} impossible : {e}");
+                log::warn!("discovery : publication sur {topic} impossible : {e}");
             }
         }
     }

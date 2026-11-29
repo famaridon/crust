@@ -19,8 +19,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 fn main() {
+    // Première instruction : le niveau se règle via RUST_LOG (défaut info).
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
     if let Err(e) = run() {
-        eprintln!("four-bridge : erreur fatale : {e:#}");
+        log::error!("four-bridge : erreur fatale : {e:#}");
         std::process::exit(1);
     }
 }
@@ -58,7 +61,7 @@ fn run() -> anyhow::Result<()> {
     let mut orchestrator =
         Orchestrator::new(gateway, sink, rx, cfg.poll_secs, cfg.request_gap_secs);
 
-    eprintln!(
+    log::info!(
         "four-bridge démarré : four={}:{} mqtt={}:{} base={} id={} poll={}s gap={}s",
         cfg.oven_host,
         cfg.oven_port,

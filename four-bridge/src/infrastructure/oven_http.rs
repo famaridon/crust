@@ -8,7 +8,11 @@ use crate::application::ports::OvenGateway;
 use crate::domain::codec;
 use anyhow::{Context, Result};
 use serde_json::Value;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
+
+/// Seuil (échecs consécutifs de lecture) à partir duquel le log passe en warn.
+const READ_KO_WARN_AFTER: u32 = 3;
 
 /// Passe-plat HTTP vers l'API simply-Fi du four.
 pub struct OvenHttpGateway {
@@ -16,6 +20,9 @@ pub struct OvenHttpGateway {
     host: String,
     port: u16,
     key: Vec<u8>,
+    /// Échecs consécutifs de lecture (pour échelonner le log read KO) ;
+    /// compteur local de logging, sans effet sur la logique métier.
+    read_failures: AtomicU32,
     #[allow(dead_code)]
     timeout_secs: u64,
 }
@@ -31,6 +38,7 @@ impl OvenHttpGateway {
             host: host.into(),
             port,
             key: key.as_bytes().to_vec(),
+            read_failures: AtomicU32::new(0),
             timeout_secs,
         }
     }
@@ -80,8 +88,23 @@ impl OvenGateway for OvenHttpGateway {
     /// GET /http-read.json?encrypted=1 -> JSON de l'état du four.
     fn read_status(&self) -> Result<Value> {
         let url = Self::read_url(&self.host, self.port);
-        let body = self.fetch_body(&url, "http-read")?;
-        Self::decode_read_body(&body, &self.key)
+        match Self::decode_read_body(&self.fetch_body(&url, "http-read")?, &self.key) {
+            Ok(value) => {
+                if self.read_failures.swap(0, Ordering::Relaxed) > 0 {
+                    log::info!("four : read OK, le four répond de nouveau");
+                }
+                Ok(value)
+            }
+            Err(e) => {
+                let n = self.read_failures.fetch_add(1, Ordering::Relaxed) + 1;
+                if n >= READ_KO_WARN_AFTER {
+                    log::warn!("four : read KO ({n}e échec consécutif) : {e:#}");
+                } else {
+                    log::debug!("four : read KO ({n}e échec consécutif) : {e:#}");
+                }
+                Err(e)
+            }
+        }
     }
 
     /// GET /http-write.json?encrypted=1&data=<hex> -> réponse brute (string trim).
