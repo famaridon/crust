@@ -9,7 +9,7 @@ commandes (démarrage, arrêt, consigne de température, query brute).
 
 L'architecture (domain / application / infrastructure) est décrite dans
 [`ARCHITECTURE.md`](ARCHITECTURE.md) ; le protocole du four (chiffrement,
-endpoints, pièges) est documenté dans [`../protocol.md`](../protocol.md).
+endpoints, pièges) est documenté dans [`../protocol.md`](../docs/protocol.md).
 
 ## Schéma
 
@@ -170,4 +170,4 @@ Notes :
   commande (notamment si l'état ne le permet pas, porte ouverte, pyrolyse...).
   Vérifier l'état réel via le topic `status` (re-poll automatique juste après
   une écriture) et le résultat sur `write_result`.
-- La documentation complète du protocole est dans [`../protocol.md`](../protocol.md).
+- La documentation complète du protocole est dans [`../protocol.md`](../docs/protocol.md).

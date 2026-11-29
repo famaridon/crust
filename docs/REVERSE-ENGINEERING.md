@@ -72,10 +72,10 @@ On fait démarrer chaque mode par le bandeau pendant qu'une sonde logue le statu
 
 1. Basculer le four en mode **Read** (menu EXTRA → icône Wi-Fi → Read → SELECT) :
    le bandeau redevient maître, et la lecture à distance continue de fonctionner.
-2. Lancer la sonde (script `sel_probe.sh` : poll `http-read.json` toutes les ~18 s,
+2. Lancer la sonde (script `docs/scripts/sel_probe.sh` : poll `http-read.json` toutes les ~18 s,
    log horodaté des seuls changements) :
    ```bash
-   bash sel_probe.sh   # log : /tmp/sel_probe.log
+   bash docs/scripts/sel_probe.sh   # log : /tmp/sel_probe.log
    ```
 3. Au bandeau, **démarrer chaque mode ~20-30 s puis annuler**, dans l'ordre de la plaque
    du bandeau. Noter la liste des noms dans l'ordre (photographier la plaque !).
@@ -99,7 +99,7 @@ Stop   : Write=1&StartStop=0
 ### 4.4 Si certains modes refusent de démarrer
 - Vérifier que le four est en mode **On** (icône fixe) : en Read, les writes sont refusés.
 - Certains programmes peuvent être bloqués cavité chaude (à re-tester à froid — cf.
-  `sweep_cold.sh` qui attend `TempRead < 45 °C` avant de balayer).
+  `docs/scripts/sweep_cold.sh` qui attend `TempRead < 45 °C` avant de balayer).
 - `Program=1` = « relancer le dernier programme » sur ce firmware.
 - Le balayage exhaustif (`sweep_programs*.sh`) reste utile en dernier recours, mais il
   est bruyant (démarre vraiment les fours) : la capture au bandeau est toujours préférable.
@@ -109,9 +109,9 @@ Stop   : Write=1&StartStop=0
 | Fichier | Rôle |
 |---|---|
 | `tools/simplyfi.py` | read/write/stats (bigmoby v2.1.0, copié ici pour survivre à /tmp) |
-| `sel_probe.sh` | sonde de mapping (poll horodaté des changements de status) |
-| `sweep_programs.sh` / `2` / `3` | balayages de paires (Selettore:Program) avec stop auto |
-| `sweep_cold.sh` | balayage après refroidissement (< 45 °C) |
+| `docs/scripts/sel_probe.sh` | sonde de mapping (poll horodaté des changements de status) |
+| `docs/scripts/sweep_programs.sh` / `2` / `3` | balayages de paires (Selettore:Program) avec stop auto |
+| `docs/scripts/sweep_cold.sh` | balayage après refroidissement (< 45 °C) |
 | `capture_mapping.log` | log réel de la capture du mapping RFZ7970IN-E |
 | `/tmp/apkdig/` (session) | APK Rosières 2.9.1 + `candy_database.sql` + décompilation smali |
 
