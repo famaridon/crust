@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="4"/>
+  <path d="M5.9 7.7q.775-1.5 1.55 0t1.55 0t1.55 0t1.55 0t1.55 0t1.55 0t1.55 0t1.55 0"/>
+  <g id="b" stroke-width="1.6">
+    <path d="M12 13C11.8 11.13 12.7 9.63 14.1 9.4C15 10.85 14.2 12.5 12 13"/>
+  </g>
+  <use href="#b" transform="rotate(90 12 13)"/>
+  <use href="#b" transform="rotate(180 12 13)"/>
+  <use href="#b" transform="rotate(270 12 13)"/>
+  <path d="M7 17.9h10" stroke-width="1.6"/>
+</svg>

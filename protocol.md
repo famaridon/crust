@@ -153,19 +153,19 @@ pollait `statusForno` (log horodaté, copié dans `capture_mapping.log`) — les
 **vérité terrain de CE firmware** (la table APK Rosières et la référence Candy FCP602XE0
 ne correspondent PAS à ce modèle ; ses programmes « par aliment » viennent du cloud).
 
-| Selettore | Program | Mode (plaque bandeau) | TempSet départ | Remarques |
-|---|---|---|---|---|
-| 2 | 2 | Éclairage | — | lampe ; ne met pas StartStop à 1 |
-| 3 | 7 | Viandes rouges gibiers | 2200 | ✅ validé aussi en remote (start/stop/TempSet custom) |
-| 4 | 9 | Viandes blanches poissons | 2100 | ✅ validé en remote (start + stop) |
-| 5 | 24 | Pâtisserie légumes | 1800 | ✅ validé en remote (start + stop) |
-| 6 | 5 | Tartes quiches | 2100 | |
-| 7 | 16 | Grill | 30 | TempSet = **NIVEAU ×10** (30 = niveau 3 ; tester 10/20/40/50) — confirmé par l'APK (`temperatureSteps` + ×10 dans `getParameterString`) |
-| 8 | 18 | Pièces grillées épaisses | 2000 | |
-| 9 | 19 | Pièces à la broche | 50 | TempSet = **NIVEAU ×10** (50 = niveau 5 ; les 5 variantes tournebroche d'un modèle APK partagent le même P, seule la « température »=niveau change) |
-| 10 | 20 | Pièces volumineuses | 2200 | |
-| 11 | 23 | Nettoyage (pyrolyse) | 4300 | T° fixe 430 °C ; **⚠️ démarre dès la sélection au bandeau** (StartStop=1 immédiat) — ne pas sélectionner à la légère ; stop remote OK tant que DoorLock=0 |
-| 12 | 11 | Décongélation | 400 | 40 °C |
+| Selettore | Picto | Program | Mode (plaque bandeau) | TempSet départ | Remarques |
+|---|---|---|---|---|---|
+| 2 | <img src="icons/01-eclairage.svg" width="24"> | 2 | Éclairage | — | lampe ; ne met pas StartStop à 1 |
+| 3 | <img src="icons/02-viandes-rouges.svg" width="24"> | 7 | Viandes rouges gibiers | 2200 | ✅ validé aussi en remote (start/stop/TempSet custom) |
+| 4 | <img src="icons/03-viandes-blanches.svg" width="24"> | 9 | Viandes blanches poissons | 2100 | ✅ validé en remote (start + stop) |
+| 5 | <img src="icons/04-patisserie-legumes.svg" width="24"> | 24 | Pâtisserie légumes | 1800 | ✅ validé en remote (start + stop) |
+| 6 | <img src="icons/05-tartes-quiches.svg" width="24"> | 5 | Tartes quiches | 2100 | |
+| 7 | <img src="icons/06-grill.svg" width="24"> | 16 | Grill | 30 | TempSet = **NIVEAU ×10** (30 = niveau 3 ; tester 10/20/40/50) — confirmé par l'APK (`temperatureSteps` + ×10 dans `getParameterString`) |
+| 8 | <img src="icons/07-grillees-epaisses.svg" width="24"> | 18 | Pièces grillées épaisses | 2000 | |
+| 9 | <img src="icons/08-broche.svg" width="24"> | 19 | Pièces à la broche | 50 | TempSet = **NIVEAU ×10** (50 = niveau 5 ; les 5 variantes tournebroche d'un modèle APK partagent le même P, seule la « température »=niveau change) |
+| 10 | <img src="icons/09-volumineuses.svg" width="24"> | 20 | Pièces volumineuses | 2200 | |
+| 11 | <img src="icons/10-nettoyage.svg" width="24"> | 23 | Nettoyage (pyrolyse) | 4300 | T° fixe 430 °C ; **⚠️ démarre dès la sélection au bandeau** (StartStop=1 immédiat) — ne pas sélectionner à la légère ; stop remote OK tant que DoorLock=0 |
+| 12 | <img src="icons/11-decongelation.svg" width="24"> | 11 | Décongélation | 400 | 40 °C |
 
 Comportements annexes :
 - `Program=1` avec `Selettore=3` → relance le dernier programme (Prog=7) : Program=1 = « start dernier contexte ».
