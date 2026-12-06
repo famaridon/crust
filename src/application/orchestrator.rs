@@ -394,14 +394,17 @@ mod tests {
 
     #[test]
     fn poll_publishes_enriched_status() {
+        // Real module shape: fields nested under "statusForno", published flat.
         let mut h = harness(MockGateway::ok_status(
-            json!({"Program": 7, "TempRead": 21}),
+            json!({"statusForno": {"Program": 7, "TempRead": 21}}),
         ));
         h.orchestrator.maybe_poll(Instant::now());
 
         assert_eq!(h.gateway.read_count(), 1);
         assert_eq!(h.sink.statuses().len(), 1);
         assert_eq!(h.sink.statuses()[0]["ProgramName"], "Red meats & game");
+        assert_eq!(h.sink.statuses()[0]["TempRead"], 21);
+        assert_eq!(h.sink.statuses()[0].get("statusForno"), None);
         // Online from the start: no availability transition.
         assert!(h.sink.availability().is_empty());
     }
