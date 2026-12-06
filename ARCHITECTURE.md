@@ -67,7 +67,7 @@ pub fn build_query(cmd: &OvenCommand) -> String;
 ### domain::status
 ```rust
 pub struct OvenStatus { pub value: serde_json::Value, pub program_name: Option<&'static str> }
-pub fn enrich(value: serde_json::Value) -> OvenStatus;  // adds "ProgramName" if Program is parseable
+pub fn enrich(value: serde_json::Value) -> OvenStatus;  // flattens "statusForno" to the root (status topic + HA templates read root-level fields), then adds "ProgramName" if Program is parseable
 ```
 
 ### domain::programs
