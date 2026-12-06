@@ -7,6 +7,10 @@
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub oven_host: String,
+    /// Optional oven Wi-Fi module MAC (OVEN_MAC). When set, the gateway
+    /// re-resolves the oven IP from the kernel ARP table if the module
+    /// ignores its DHCP reservation (it has drifted across .11/.105/.110).
+    pub oven_mac: Option<String>,
     pub oven_port: u16,
     pub key: String,
     pub mqtt_host: String,
@@ -54,6 +58,7 @@ impl Config {
 
         Config {
             oven_host: string("OVEN_HOST", "192.168.2.11"),
+            oven_mac: optional("OVEN_MAC").map(|mac| mac.to_ascii_lowercase().replace('-', ":")),
             oven_port: number("OVEN_PORT", 80) as u16,
             key: string("ENCRYPT_KEY", "0000000000000000"),
             mqtt_host: string("MQTT_HOST", "127.0.0.1"),
@@ -89,6 +94,7 @@ mod tests {
     fn defaults_when_env_empty() {
         let cfg = Config::from_sources(|_| Err(std::env::VarError::NotPresent));
         assert_eq!(cfg.oven_host, "192.168.2.11");
+        assert_eq!(cfg.oven_mac, None);
         assert_eq!(cfg.oven_port, 80);
         assert_eq!(cfg.key, "0000000000000000");
         assert_eq!(cfg.mqtt_host, "127.0.0.1");
@@ -108,6 +114,7 @@ mod tests {
     fn overrides_are_used() {
         let cfg = Config::from_sources(source(&[
             ("OVEN_HOST", "10.0.0.42"),
+            ("OVEN_MAC", "F0-FE-6B-43-57-60"),
             ("OVEN_PORT", "8080"),
             ("ENCRYPT_KEY", "gcnlckfilnhcilie"),
             ("MQTT_HOST", "broker.lan"),
@@ -123,6 +130,8 @@ mod tests {
             ("WRITE_RETRIES", "4"),
         ]));
         assert_eq!(cfg.oven_host, "10.0.0.42");
+        // MAC normalized: lowercase, dashes -> colons.
+        assert_eq!(cfg.oven_mac.as_deref(), Some("f0:fe:6b:43:57:60"));
         assert_eq!(cfg.oven_port, 8080);
         assert_eq!(cfg.key, "gcnlckfilnhcilie");
         assert_eq!(cfg.mqtt_host, "broker.lan");

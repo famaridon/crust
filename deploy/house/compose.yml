@@ -13,17 +13,23 @@ services:
     image: ghcr.io/famaridon/crust:latest
     container_name: crust
     restart: unless-stopped
+    # Host network: required for OVEN_MAC — MAC-based oven relocation reads
+    # the kernel ARP table of the LAN namespace (useless from a bridge).
+    network_mode: host
     environment:
-      # Oven in the house segment (DHCP quirk: module re-requests .105 despite
-      # the .11 reservation — see docs/notes; revisit the router reservation later)
-      OVEN_HOST: "192.168.2.105"
+      # Oven in the house segment. The module ignores DHCP reservations and
+      # drifts across the subnet (.11 -> .105 -> .110 ...): OVEN_HOST is only
+      # the seed/fallback, the real IP is re-resolved by MAC (OVEN_MAC) from
+      # /proc/net/arp when a request fails.
+      OVEN_HOST: "192.168.2.110"
+      OVEN_MAC: "F0:FE:6B:43:57:60"
       OVEN_PORT: "80"
       ENCRYPT_KEY: "0000000000000000"
       # MQTT broker in the services segment
       MQTT_HOST: "192.168.1.23"
       MQTT_PORT: "1883"
-      # MQTT_USERNAME: "user"
-      # MQTT_PASSWORD: "pass"
+      MQTT_USERNAME: "crust"
+      MQTT_PASSWORD: "${MQTT_PASSWORD}"
       MQTT_BASE: "four"
       DEVICE_ID: "oven"
       HA_DISCOVERY_PREFIX: "homeassistant"

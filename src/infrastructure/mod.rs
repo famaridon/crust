@@ -5,6 +5,7 @@
 //! - `mqtt`: `EventSink` via rumqttc + routing of incoming commands.
 //! - `discovery`: Home Assistant MQTT discovery payloads.
 
+pub mod arp;
 pub mod config;
 pub mod discovery;
 pub mod mqtt;
