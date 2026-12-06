@@ -74,7 +74,8 @@ and share `four/oven/avail` as availability topic.
 
 | Variable | Default | Role |
 |---|---|---|
-| `OVEN_HOST` | `192.168.2.11` | oven IP |
+| `OVEN_HOST` | `192.168.2.11` | oven IP (seed/fallback) |
+| `OVEN_MAC` | (none) | oven module MAC: re-resolves the IP from the kernel ARP table when requests fail (needs host networking in Docker; the module ignores DHCP reservations) |
 | `OVEN_PORT` | `80` | oven HTTP port |
 | `ENCRYPT_KEY` | `0000000000000000` | oven simply-Fi XOR key |
 | `MQTT_HOST` | `127.0.0.1` | MQTT broker |

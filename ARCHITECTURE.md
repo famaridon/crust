@@ -29,6 +29,7 @@ src/
 └── infrastructure/
     ├── mod.rs
     ├── config.rs            # Config::from_env (injectable env source for tests)
+    ├── arp.rs               # ArpResolver: oven IP re-resolution by MAC (OVEN_MAC)
     ├── oven_http.rs         # OvenGateway via ureq (real: HTTP to the oven)
     ├── mqtt.rs              # EventSink via rumqttc + forwarding of cmnd -> mpsc<OvenCommand>
     └── discovery.rs         # Home Assistant MQTT discovery payloads
@@ -126,7 +127,7 @@ impl Orchestrator {
 
 ### infrastructure::config
 ```rust
-pub struct Config { pub oven_host: String, pub oven_port: u16, pub key: String,
+pub struct Config { pub oven_host: String, pub oven_mac: Option<String>, pub oven_port: u16, pub key: String,
     pub mqtt_host: String, pub mqtt_port: u16, pub mqtt_username: Option<String>, pub mqtt_password: Option<String>,
     pub base: String, pub device_id: String, pub discovery_prefix: String,
     pub poll_secs: u64, pub request_gap_secs: u64, pub timeout_secs: u64, pub write_retries: u32 }
@@ -135,7 +136,7 @@ impl Config {
     pub fn from_sources<E>(get: impl Fn(&str) -> Result<String, E>) -> Self;  // testable
 }
 ```
-Defaults: OVEN_HOST=192.168.2.11, OVEN_PORT=80, ENCRYPT_KEY=0000000000000000, MQTT_HOST=127.0.0.1,
+Defaults: OVEN_HOST=192.168.2.11, OVEN_MAC=(none), OVEN_PORT=80, ENCRYPT_KEY=0000000000000000, MQTT_HOST=127.0.0.1,
 MQTT_PORT=1883, MQTT_BASE=four, DEVICE_ID=oven, HA_DISCOVERY_PREFIX=homeassistant, POLL_SECS=20,
 REQUEST_GAP_SECS=15, HTTP_TIMEOUT_SECS=10, WRITE_RETRIES=2.
 
@@ -155,6 +156,10 @@ REQUEST_GAP_SECS=15, HTTP_TIMEOUT_SECS=10, WRITE_RETRIES=2.
 `OvenHttpGateway` implements `OvenGateway`: GET `/http-read.json?encrypted=1` → codec.parse_body_to_bytes
 → if plain JSON as-is else xor_cipher with the key → serde_json ; write: encrypt_hex(query) →
 `/http-write.json?encrypted=1&data=<hex>` → parse_body_to_bytes → String trim. Timeout via ureq Agent.
+When `OVEN_MAC` is set, the gateway holds an `ArpResolver` (arp.rs): after a transport error it
+re-resolves the oven IP by MAC in `/proc/net/arp` (a rate-limited TCP sweep on the oven port
+populates the table — SYN only, never HTTP) and the orchestrator's retry reuses the new IP.
+The oven host is therefore dynamic (`RwLock<String>`), OVEN_HOST is only the seed.
 
 ### main.rs (composition root)
 1. Config::from_env, MqttOptions (client-id `crust-<id>`, keepalive 30 s, LWT avail offline).
