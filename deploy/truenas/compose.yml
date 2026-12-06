@@ -1,0 +1,44 @@
+# crust — MQTT bridge for the Rosières oven
+# Target host: TrueNAS (truenas.famaridon.com)
+#
+# TrueNAS SCALE 24.10+ (Electric Eel): create a dataset (e.g. /mnt/tank/apps/crust),
+# drop this file as compose.yml in it, then in the TrueNAS UI:
+#   Apps → Discover Apps → ⋮ (top right) → Install via YAML → paste the compose
+# or from an SSH shell on TrueNAS:
+#   docker compose -f /mnt/tank/apps/crust/compose.yml up -d
+#
+# The image is on GHCR. If the package is still private, log in once on TrueNAS:
+#   docker login ghcr.io   (username: famaridon, password: a PAT with read:packages)
+
+services:
+  crust:
+    image: ghcr.io/famaridon/crust:latest
+    container_name: crust
+    restart: unless-stopped
+    environment:
+      # Oven on the LAN. NOTE: DHCP mystery pending — the module currently
+      # lands on .105 despite the .11 reservation. Switch to .11 once fixed.
+      OVEN_HOST: "192.168.2.105"
+      OVEN_PORT: "80"
+      # XOR key programmed into the oven module (read AND write)
+      ENCRYPT_KEY: "0000000000000000"
+      # MQTT broker — set to the TrueNAS host IP if the broker runs there
+      # (e.g. Mosquitto app) or to any reachable broker.
+      MQTT_HOST: "192.168.2.1"
+      MQTT_PORT: "1883"
+      # MQTT_USERNAME: "user"     # uncomment if the broker requires auth
+      # MQTT_PASSWORD: "pass"
+      MQTT_BASE: "four"
+      DEVICE_ID: "oven"
+      HA_DISCOVERY_PREFIX: "homeassistant"
+      # Oven polling cadence — the HF-LPB100 module must not be hammered
+      POLL_SECS: "20"
+      REQUEST_GAP_SECS: "15"
+      WRITE_RETRIES: "2"
+      HTTP_TIMEOUT_SECS: "10"
+      RUST_LOG: "info"   # debug for troubleshooting, error for quiet
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
