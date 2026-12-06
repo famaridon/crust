@@ -23,8 +23,8 @@ services:
       # XOR key programmed into the oven module (read AND write)
       ENCRYPT_KEY: "0000000000000000"
       # MQTT broker — set to the TrueNAS host IP if the broker runs there
-      # (e.g. Mosquitto app) or to any reachable broker.
-      MQTT_HOST: "192.168.2.1"
+      # Broker at 192.168.1.23 (from memory — ping it before first deploy).
+      MQTT_HOST: "192.168.1.23"
       MQTT_PORT: "1883"
       # MQTT_USERNAME: "user"     # uncomment if the broker requires auth
       # MQTT_PASSWORD: "pass"
