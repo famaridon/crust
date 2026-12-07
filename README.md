@@ -132,6 +132,18 @@ docker compose up -d --build
 Adjust the `environment` values in `docker-compose.yml`; if the broker
 and the oven are on the LAN, uncomment `network_mode: host`.
 
+### Raspberry Pi / Alpine Linux (static binary, OpenRC)
+
+Static musl binaries (`armv7-unknown-linux-musleabihf` for a Pi 2,
+`aarch64-unknown-linux-musl` for 64-bit Pis) are attached to each release;
+the OpenRC service lives in `deploy/alpine/`. Step-by-step guide:
+[`docs/INSTALL-ALPINE-RPI.md`](docs/INSTALL-ALPINE-RPI.md).
+
+```sh
+rustup target add armv7-unknown-linux-musleabihf
+cargo build --release --target armv7-unknown-linux-musleabihf   # linker: rust-lld (.cargo/config.toml)
+```
+
 ### Cargo (development)
 
 ```sh
@@ -145,7 +157,7 @@ Two GitHub Actions workflows (`.github/workflows/`) cover the crate:
 | Workflow | File | Triggers | Content |
 |---|---|---|---|
 | **CI** | `ci.yml` | `push` to `main`, any `pull_request`, `workflow_dispatch` | `rust` job: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (rust-cache) ; `docker` job: image verification build (tag `crust:ci`, no push) |
-| **Release** | `release.yml` | `push` of `v*` tags, published `release` | `docker` job: multi-arch image `linux/amd64` + `linux/arm64` pushed to ghcr.io ; `artifacts` job: `cargo build --release` (x86_64-unknown-linux-gnu), artifact + asset attached to the release |
+| **Release** | `release.yml` | `push` of `v*` tags, published `release` | `docker` job: multi-arch image `linux/amd64` + `linux/arm64` pushed to ghcr.io ; `artifacts` job: `cargo build --release` (x86_64-unknown-linux-gnu), artifact + asset attached to the release ; `artifacts-musl` job: static binaries `armv7-unknown-linux-musleabihf` + `aarch64-unknown-linux-musl` (+ `.sha256`) attached to the release |
 
 Notes:
 
