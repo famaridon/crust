@@ -1,0 +1,60 @@
+/* Warm "baked crust" accent matching the logo. */
+:root {
+	--sl-color-accent-low: #431407;
+	--sl-color-accent: #ea580c;
+	--sl-color-accent-high: #fed7aa;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #ffedd5;
+	--sl-color-accent: #c2410c;
+	--sl-color-accent-high: #7c2d12;
+}
+
+/* Readable tables: borders, header band, zebra rows, horizontal scroll. */
+.sl-markdown-content table {
+	display: block;
+	overflow-x: auto;
+	width: max-content;
+	max-width: 100%;
+	border-collapse: collapse;
+	font-size: var(--sl-text-sm);
+	line-height: 1.5;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 0.5rem;
+}
+.sl-markdown-content :is(th, td) {
+	padding: 0.45rem 0.75rem;
+	border-bottom: 1px solid var(--sl-color-gray-5);
+	vertical-align: top;
+}
+.sl-markdown-content :is(th, td):not(:last-child) {
+	border-right: 1px solid var(--sl-color-gray-6);
+}
+.sl-markdown-content thead th {
+	background: var(--sl-color-gray-6);
+	font-weight: 600;
+	white-space: nowrap;
+}
+.sl-markdown-content tbody tr:nth-child(even) {
+	background: var(--sl-color-gray-7, var(--sl-color-gray-6));
+}
+.sl-markdown-content tbody tr:last-child :is(td, th) {
+	border-bottom: none;
+}
+/* Code in cells (env vars, topics, IPs, fields) never breaks mid-token;
+   cells wrap between tokens and the table scrolls if it really has to. */
+.sl-markdown-content td code {
+	white-space: nowrap;
+}
+.sl-markdown-content td img {
+	display: inline-block;
+	vertical-align: middle;
+}
+/* The program icons are black-stroke SVGs loaded as <img>: invert them on dark. */
+:root[data-theme='dark'] .sl-markdown-content td img {
+	filter: invert(1);
+}
+/* Model names and identifiers in the first column should not break at hyphens. */
+.sl-markdown-content td:first-child :is(a, strong) {
+	white-space: nowrap;
+}

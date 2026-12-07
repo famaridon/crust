@@ -18,6 +18,7 @@ MQTT discovery.
 ```
 src/           # the Rust bridge (domain / application / infrastructure)
 docs/          # protocol, reverse-engineering notes, icons, real capture logs
+docs/site/     # Astro + Starlight site (GitHub Pages); syncs docs/*.md at build
 docs/scripts/  # exploration scripts (sel_probe, sweep_*, test_*) — run from repo root
 tools/         # simplyfi.py diagnostic CLI (bigmoby v2.1.0)
 ```

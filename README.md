@@ -9,7 +9,10 @@ state polling (temperature, setpoint, remaining time, program...), commands
 
 The architecture (domain / application / infrastructure) is described in
 [`ARCHITECTURE.md`](ARCHITECTURE.md); the oven protocol (encryption,
-endpoints, pitfalls) is documented in [`../protocol.md`](../docs/protocol.md).
+endpoints, pitfalls) is documented in [`docs/protocol.md`](docs/protocol.md) and the
+per-model program codes in [`docs/models/`](docs/models/README.md).
+
+Documentation site: <https://famaridon.github.io/crust/> (sources in [`docs/site/`](docs/site/)).
 
 ## Diagram
 
@@ -33,7 +36,7 @@ Default base `four`, default id `oven` (`MQTT_BASE` / `DEVICE_ID`):
 | `four/oven/status` | bridge → HA | full JSON state of the oven (retain), enriched with `ProgramName` |
 | `four/oven/avail` | bridge → HA | `online` / `offline` (retain, LWT `offline`) |
 | `four/oven/write_result` | bridge → HA | result of the last write: `{"query": ..., "response": ...}` or `{"query": ..., "error": ...}` |
-| `four/oven/cmnd/start` | HA → bridge | JSON `{"selettore": 7, "program": 8, "temp_c": 180, "time_s": 3600, "delay_min": 0}` |
+| `four/oven/cmnd/start` | HA → bridge | JSON `{"selettore": 3, "program": 7, "temp_c": 180, "time_s": 3600, "delay_min": 0}` |
 | `four/oven/cmnd/stop` | HA → bridge | payload ignored, stops the oven |
 | `four/oven/cmnd/temp` | HA → bridge | setpoint in °C (e.g. `200`) |
 | `four/oven/cmnd/raw` | HA → bridge | plaintext query passed as-is (advanced) |
@@ -41,9 +44,9 @@ Default base `four`, default id `oven` (`MQTT_BASE` / `DEVICE_ID`):
 Examples with `mosquitto_pub`:
 
 ```sh
-# Start: selector 7, program 8, 180 °C, 1 h, no delayed start
+# Start "Red meats & game" (selector 3, program 7) at 180 °C for 1 h, no delayed start
 mosquitto_pub -h broker -t four/oven/cmnd/start \
-  -m '{"selettore":7,"program":8,"temp_c":180,"time_s":3600,"delay_min":0}'
+  -m '{"selettore":3,"program":7,"temp_c":180,"time_s":3600,"delay_min":0}'
 
 # Stop
 mosquitto_pub -h broker -t four/oven/cmnd/stop -m 1
@@ -152,12 +155,13 @@ MQTT_HOST=192.168.2.2 OVEN_HOST=192.168.2.11 cargo run --release
 
 ## CI/CD
 
-Two GitHub Actions workflows (`.github/workflows/`) cover the crate:
+Three GitHub Actions workflows (`.github/workflows/`) cover the crate and its docs:
 
 | Workflow | File | Triggers | Content |
 |---|---|---|---|
 | **CI** | `ci.yml` | `push` to `main`, any `pull_request`, `workflow_dispatch` | `rust` job: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (rust-cache) ; `docker` job: image verification build (tag `crust:ci`, no push) |
 | **Release** | `release.yml` | `push` of `v*` tags, published `release` | `docker` job: multi-arch image `linux/amd64` + `linux/arm64` pushed to ghcr.io ; `artifacts` job: `cargo build --release` (x86_64-unknown-linux-gnu), artifact + asset attached to the release ; `artifacts-musl` job: static binaries `armv7-unknown-linux-musleabihf` + `aarch64-unknown-linux-musl` (+ `.sha256`) attached to the release |
+| **Docs** | `docs.yml` | `push` to `main` touching `docs/**` or `ARCHITECTURE.md`, matching `pull_request`, `workflow_dispatch` | builds the Astro + Starlight site in `docs/site/` and deploys it to GitHub Pages (`https://famaridon.github.io/crust/`); PRs only build |
 
 Notes:
 
