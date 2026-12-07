@@ -1,0 +1,26 @@
+#!/sbin/openrc-run
+# OpenRC service for crust (MQTT bridge for the Rosières oven).
+# Install as /etc/init.d/crust (mode 0755); configuration lives in
+# /etc/conf.d/crust.
+
+name="crust"
+description="MQTT bridge for the Rosieres RFZ7970IN-E oven (Candy simply-Fi)"
+
+command="/usr/local/bin/crust"
+command_user="${CRUST_USER:-crust}:${CRUST_GROUP:-crust}"
+
+# supervise-daemon restarts the bridge if it ever exits.
+supervisor="supervise-daemon"
+respawn_delay="${respawn_delay:-10}"
+respawn_max="${respawn_max:-0}"
+
+# Logs go to stderr: forward them to syslog (read them with `logread`),
+# which keeps writes off the SD card with busybox syslogd's RAM buffer.
+output_logger="logger -t crust -p daemon.info"
+error_logger="logger -t crust -p daemon.info"
+
+depend() {
+	need net
+	after firewall ntpd chronyd
+	use logger dns
+}
