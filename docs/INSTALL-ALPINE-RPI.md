@@ -25,14 +25,50 @@ For this use, we recommend:
 - `openssh`.
 
 > In diskless mode, **only what `lbu` saves survives a reboot**: all of `/etc` by
-> default, plus the paths you `lbu include`. Step 3 covers the binary.
+> default, plus the paths you `lbu include`. The installer (or step 3 below) covers the binary.
 
 > **Network placement**: the Pi must sit on the **same L2 segment as the
 > oven** (house segment, e.g. `192.168.2.x`) so that `OVEN_MAC` relocation can
 > read the oven in the Pi's ARP table. The broker can be anywhere reachable:
 > crust only makes outbound connections.
 
-## 1. Get the binary
+## Quick install
+
+On the Pi, as root:
+
+```sh
+wget -qO- https://famaridon.github.io/crust/install.sh | sh
+```
+
+The script ([`deploy/alpine/install.sh`](../deploy/alpine/install.sh)) picks the
+binary for the Pi's architecture from the latest release, checks its SHA-256,
+creates the `crust` system user, installs the OpenRC service, enables it at boot
+and saves everything with `lbu` on a diskless system.
+
+To pre-fill the configuration on a first install and start right away:
+
+```sh
+wget -qO- https://famaridon.github.io/crust/install.sh \
+  | OVEN_HOST=192.168.2.11 OVEN_MAC=F0:FE:6B:xx:xx:xx \
+    MQTT_HOST=192.168.1.23 MQTT_USERNAME=crust MQTT_PASSWORD=secret sh
+```
+
+Without `OVEN_HOST` and `MQTT_HOST`, the script stops after writing
+`/etc/conf.d/crust`: edit it, then `rc-service crust start` and `lbu commit -d`.
+
+- **Upgrade**: run the same command again. The binary is replaced, the existing
+  `/etc/conf.d/crust` is kept and the service restarts.
+- **Pin a version**: `… | CRUST_VERSION=v0.3.0 sh`.
+- **Install without starting**: `… | CRUST_NO_START=1 sh`.
+
+Prefer to read before running? Download it first:
+`wget https://famaridon.github.io/crust/install.sh && less install.sh && sh install.sh`.
+
+The sections below do the same steps by hand.
+
+## Manual install
+
+### 1. Get the binary
 
 **Option A: from a GitHub release** (`v*` tags publish the asset and its
 `.sha256`):
@@ -57,7 +93,7 @@ cargo build --release --target armv7-unknown-linux-musleabihf
 scp target/armv7-unknown-linux-musleabihf/release/crust root@<pi-ip>:/tmp/crust
 ```
 
-## 2. Install crust
+### 2. Install crust
 
 ```sh
 # Binary
@@ -94,7 +130,7 @@ in `/etc/conf.d/crust` they must be **`export`ed**.
 Find the oven's MAC with `cat /proc/net/arp` once the Pi has talked to it
 (e.g. `ping -c1 <oven-ip>`).
 
-## 3. Enable, start, persist
+### 3. Enable, start, persist
 
 ```sh
 rc-update add crust default
@@ -109,7 +145,7 @@ lbu status       # must print nothing pending
 
 Reboot once (`reboot`) and check that the service comes back up by itself.
 
-## 4. Logs
+## Logs
 
 The service sends crust's output (stderr) to syslog under the `crust` tag.
 With busybox `syslogd` (Alpine default) logs live in a **RAM ring buffer**,
@@ -126,7 +162,9 @@ To change the level, edit `RUST_LOG` in `/etc/conf.d/crust`, then
 On the Home Assistant side, the `four/oven/avail` topic switches to `online`
 as soon as the bridge has connected to the broker.
 
-## 5. Update
+## Update
+
+Re-run the quick install command, or by hand:
 
 ```sh
 install -m 0755 /tmp/crust /usr/local/bin/crust

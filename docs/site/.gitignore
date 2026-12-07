@@ -26,3 +26,4 @@ src/content/docs/architecture.md
 src/content/docs/guides/deploy/raspberry-pi.md
 public/icons/
 src/content/docs/models/
+public/install.sh

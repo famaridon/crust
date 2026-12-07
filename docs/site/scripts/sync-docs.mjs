@@ -69,4 +69,6 @@ await rm(join(site, 'src', 'content', 'docs', 'guides', 'deploy', 'raspberry-pi.
 await rm(join(site, 'src', 'content', 'docs', 'models'), { recursive: true, force: true });
 for (const e of entries) await sync(e);
 await cp(join(repo, 'docs', 'icons'), join(site, 'public', 'icons'), { recursive: true });
+// Served at https://famaridon.github.io/crust/install.sh for `wget -qO- … | sh`.
+await cp(join(repo, 'deploy', 'alpine', 'install.sh'), join(site, 'public', 'install.sh'));
 console.log(`synced ${entries.length} docs`);

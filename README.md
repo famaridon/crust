@@ -161,7 +161,7 @@ Three GitHub Actions workflows (`.github/workflows/`) cover the crate and its do
 |---|---|---|---|
 | **CI** | `ci.yml` | `push` to `main`, any `pull_request`, `workflow_dispatch` | `rust` job: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (rust-cache) ; `docker` job: image verification build (tag `crust:ci`, no push) |
 | **Release** | `release.yml` | `push` of `v*` tags, published `release` | `docker` job: multi-arch image `linux/amd64` + `linux/arm64` pushed to ghcr.io ; `artifacts` job: `cargo build --release` (x86_64-unknown-linux-gnu), artifact + asset attached to the release ; `artifacts-musl` job: static binaries `armv7-unknown-linux-musleabihf` + `aarch64-unknown-linux-musl` (+ `.sha256`) attached to the release |
-| **Docs** | `docs.yml` | `push` to `main` touching `docs/**` or `ARCHITECTURE.md`, matching `pull_request`, `workflow_dispatch` | builds the Astro + Starlight site in `docs/site/` and deploys it to GitHub Pages (`https://famaridon.github.io/crust/`); PRs only build |
+| **Docs** | `docs.yml` | `push` to `main` touching `docs/**`, `ARCHITECTURE.md` or `deploy/alpine/**`, matching `pull_request`, `workflow_dispatch` | builds the Astro + Starlight site in `docs/site/` and deploys it to GitHub Pages (`https://famaridon.github.io/crust/`); PRs only build |
 
 Notes:
 
