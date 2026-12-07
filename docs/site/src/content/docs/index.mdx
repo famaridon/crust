@@ -1,0 +1,80 @@
+---
+title: crust
+description: 100% local MQTT bridge for the Rosières RFZ7970IN-E connected oven, with Home Assistant discovery.
+template: splash
+hero:
+  tagline: Keep your connected oven connected after the cloud is gone. A 100% local MQTT bridge for the Rosières RFZ7970IN-E (Candy simply-Fi), with Home Assistant discovery.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Get started
+      link: /crust/guides/getting-started/
+      icon: right-arrow
+    - text: Protocol reference
+      link: /crust/protocol/
+      icon: open-book
+      variant: minimal
+    - text: View on GitHub
+      link: https://github.com/famaridon/crust
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import Mermaid from '../../components/Mermaid.astro';
+
+## Why crust?
+
+The manufacturer's cloud has been shut down, so the oven's mobile app no longer
+works. The oven's Wi-Fi module (HF-LPB100) still runs a small HTTP API on
+your LAN. crust talks to that API directly and exposes the oven to
+Home Assistant over MQTT. No cloud, no app and no account are involved.
+
+<CardGrid stagger>
+	<Card title="100% local" icon="seti:lock">
+		The bridge only opens outbound connections: plain HTTP to the oven and TCP
+		to your MQTT broker. You don't need to expose anything on your network.
+	</Card>
+	<Card title="Home Assistant ready" icon="puzzle">
+		MQTT discovery creates the temperature, setpoint, remaining time, program,
+		door lock and Wi-Fi sensors, plus a stop button.
+	</Card>
+	<Card title="Full control" icon="rocket">
+		Start a program with a custom temperature, duration and delayed start; stop
+		the oven; change the setpoint while it cooks. Every mode was mapped from the
+		control panel.
+	</Card>
+	<Card title="Gentle with the hardware" icon="approve-check">
+		The Wi-Fi module crashes easily. crust sends one request at a time with a
+		minimum gap between them, re-reads the state after each write, and never
+		blindly retries a command the oven answered.
+	</Card>
+	<Card title="Tiny and static" icon="laptop">
+		A single static Rust binary of about 2 MB, for x86_64 and ARM. It runs in
+		Docker or as an OpenRC service on a Raspberry Pi 2.
+	</Card>
+	<Card title="Documented reverse engineering" icon="magnifier">
+		The simply-Fi XOR encryption, local Wi-Fi provisioning, the write frames and
+		the full program map are all written up so you can repeat the process on
+		another appliance.
+	</Card>
+</CardGrid>
+
+## How it fits together
+
+<Mermaid
+	label="crust polls the oven over HTTP and talks to Home Assistant through the MQTT broker"
+	code={`flowchart LR
+  oven["<b>Rosières oven</b><br/>RFZ7970IN-E<br/><i>HF-LPB100 Wi-Fi</i>"]
+  crust["<b>crust</b><br/>Rust bridge"]
+  broker["<b>MQTT broker</b><br/>Mosquitto"]
+  ha["<b>Home Assistant</b><br/>MQTT discovery"]
+  oven <-- "HTTP GET · XOR simply-Fi<br/>/http-read.json<br/>/http-write.json" --> crust
+  crust <-- "MQTT<br/>status · commands" --> broker
+  broker <--> ha`}
+/>
+
+crust only opens **outbound** connections: HTTP to the oven, TCP to the broker.
+
+crust builds on public work by the Candy / Hoover / Rosières community. The
+[Sources & credits](/crust/credits/) page says who found what.

@@ -1,76 +1,106 @@
 # Candy / Rosières simply-Fi protocol — Local API of ovens (E-Picurien)
 
-> Working document — observations validated on a **Rosières RFZ7970IN-E** (68 L pyrolytic oven,
-> ~2017, fully touch-sensitive control panel, E-Picurien generation) plus what is publicly
-> documented for the simply-Fi family (Candy / Hoover / Rosières, Haier Europe group).
->
-> Wi-Fi module: **HF-LPB100** (Shanghai High-Flying Electronics) — *not* an ESP32.
-> Observed MAC: `F0:FE:6B:43:57:60` (STA) / `F0:FE:6B:43:57:61` (SoftAP).
+How the local API of simply-Fi ovens works (Candy / Hoover / Rosières, Haier Europe
+group). Per-model program codes are in [Oven models](models/README.md); how each
+point was tested on a real oven is in the [validation log](VALIDATION-LOG.md).
 
 ---
 
 ## 1. Overview
 
-The Wi-Fi module exposes an HTTP server on port **80** of its LAN IP (assigned by the router's
-DHCP). The whole API uses **GET**. Two main endpoints:
+The oven's Wi-Fi module (an **HF-LPB100** from Shanghai High-Flying Electronics on
+the E-Picurien generation) runs a small HTTP server on port **80** of its LAN IP.
+Every call is a plain **GET**; there is no authentication and no TLS.
 
 | Endpoint | Role |
 |---|---|
-| `/http-read.json` | Telemetry (appliance state) |
-| `/http-write.json` | Commands (start/stop/program…) |
+| `/http-read.json` | Read the appliance state (telemetry) |
+| `/http-write.json` | Send a command (start, stop, setpoint…) |
+| `/http-config.json` | Wi-Fi provisioning, only on the pairing SoftAP (`192.168.0.1`) |
 
-Cross-cutting `encrypted` parameter:
-- `encrypted=0`: plaintext payload in the URL (reads work; **writes → `BAD REQUEST` on this oven**)
-- `encrypted=1`: encrypted payload, passed as `data=<uppercase hex>`
+Every endpoint takes an `encrypted` parameter:
 
-⚠️ This module is **finicky**: space requests 15–25 s apart, never spam it.
-If it locks up (connection refused / empty response): cut the power for 30 s.
+| Value | Request | Response |
+|---|---|---|
+| `encrypted=1` | payload passed as `data=<uppercase hex>`, XOR-encrypted (see § 2) | XOR-encrypted hex |
+| `encrypted=0` | payload in plaintext in the URL | plaintext JSON |
 
----
+Use `encrypted=1`: ovens reject plaintext writes with `BAD REQUEST`.
 
-## 2. XOR encryption
-
-- Key: **16 alphanumeric characters**, stored in the module at pairing time.
-- `data` = hex (UPPERCASE) of the query string XORed with the repeated key:
-  ```python
-  def xor_hex(msg: str, key: str) -> str:
-      return bytes(b ^ ord(key[i % len(key)]) for i, b in enumerate(msg.encode())).hex().upper()
-  ```
-- **Responses** with `encrypted=1` come back as XOR hex with the **same key**:
-  `4B12425543405F5E4355120A1263657373756363124D` = `{"response":"SUCCESS"}` with key `0000000000000000`
-  (because `'0'` = 0x30).
-- **Configuration trick**: program `ENCRYPT_KEY=0000000000000000` at pairing time
-  → all responses are trivially decodable (XOR with 0x30), with no random key to manage.
-- Recovering an unknown key: known-plaintext attack on `{"status` (`MelvinGr/CandySimplyFi-tool`).
+> ⚠️ **Module constraints**: send one request at a time, 15–25 s apart; the module
+> stops answering when it is polled too often. If it locks up (connection refused,
+> empty responses), cut the oven's power for 30 s.
 
 ---
 
-## 3. Pairing / Wi-Fi provisioning (fully local, no app or cloud)
+## 2. Encryption
 
-1. Oven into pairing mode: **EXTRA** (long press) → **RESET** with `<`/`>` → **SELECT**.
-   → the module opens an open SoftAP `WIFIOVEN-<xxxx>` (2.4 GHz channel; window of ~5 min).
-2. Connect to the SoftAP (the module sits at `192.168.0.1`, the client gets `192.168.0.2`).
-3. Wait ~15 s (HTTP server startup), then a **single** GET:
+The payload is XORed with a **16-character key** stored in the module at pairing
+time, then hex-encoded in uppercase:
+
+```python
+def xor_hex(msg: str, key: str) -> str:
+    return bytes(b ^ ord(key[i % len(key)]) for i, b in enumerate(msg.encode())).hex().upper()
+```
+
+Responses come back as hex XORed with the **same key**. With the key
+`0000000000000000` (`'0'` = `0x30`):
+
+```
+4B12425543405F5E4355120A1263657373756363124D  →  {"response":"SUCCESS"}
+```
+
+- **Choosing the key**: the key is set during provisioning (§ 3). Setting it to
+  `0000000000000000` makes every response trivial to decode (XOR `0x30`).
+- **Recovering an unknown key**: known-plaintext attack on the start of a status
+  response (`{"status…`), as done by the `getkey` command of
+  [MelvinGr/CandySimplyFi-tool](https://github.com/MelvinGr/CandySimplyFi-tool).
+
+> **Sources**: XOR scheme described in the
+> [Home Assistant forum thread](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543)
+> ([post #112](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/112) by dzamlo;
+> 16-character key in [post #114](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/114)),
+> implemented by [MelvinGr/CandySimplyFi-tool](https://github.com/MelvinGr/CandySimplyFi-tool) and
+> [bigmoby/home-assistant-candy](https://github.com/bigmoby/home-assistant-candy) (`tools/simplyfi.py`).
+
+---
+
+## 3. Wi-Fi provisioning (local, no app or cloud)
+
+1. Put the oven in pairing mode: **EXTRA** (long press) → **RESET** with `<`/`>` → **SELECT**.
+   The module opens an open SoftAP `WIFIOVEN-<xxxx>` for about 5 minutes.
+2. Join the SoftAP: the module is `192.168.0.1`, the client gets `192.168.0.2`.
+3. Wait ~15 s for the HTTP server, then send a **single** request:
 
    ```
-   http://192.168.0.1/http-config.json?encrypted=1&data=<XOR hex>
+   GET http://192.168.0.1/http-config.json?encrypted=1&data=<XOR hex>
    ```
-   plaintext payload: `NTW_MODE=3&SSID=<ssid>&PASSWORD=<password>&ENCRYPT_KEY=<16 chars>`
-   (`NTW_MODE`: 3 = WPA/WPA2, 2 = WEP, 0 = open; 2.4 GHz SSID only)
-   - XOR key of the payload: **last 8 characters of the SoftAP SSID repeated ×2**
-     (e.g. `WIFIOVEN-5760` → `VEN-5760VEN-5760`) — see `CandySecurityUtility.calculateEncriptionKeyForConf`.
-4. Response: `{"response":"SUCCESS"}` **or the socket closes immediately** (= accepted; the module
-   reboots into Station mode) and joins the network in ~40 s.
 
-### What does NOT work (tested)
-- `http-config.json?encrypted=0&...` in plaintext: socket closed, unconfirmed result.
-- The module's web admin interface (port **8080**, `admin`/`admin`, HF-LPB100 firmware):
-  POSTs report "Saved Successfully" but **do not persist** across reboots —
-  the Candy firmware overwrites the HF config. Do not use.
+   Plaintext payload:
 
-### Router watch-outs
-- 2.4 GHz only; WPA2; channel ≤ 11 recommended (old IoT modules);
-  no Smart Connect (single SSID for 2.4/5 GHz).
+   ```
+   NTW_MODE=3&SSID=<ssid>&PASSWORD=<password>&ENCRYPT_KEY=<16 chars>
+   ```
+
+   | Field | Meaning |
+   |---|---|
+   | `NTW_MODE` | Wi-Fi security: `3` = WPA/WPA2, `2` = WEP, `0` = open |
+   | `SSID` / `PASSWORD` | Home network (2.4 GHz only) |
+   | `ENCRYPT_KEY` | 16-character key used for all later requests (§ 2) |
+
+4. The module answers `{"response":"SUCCESS"}` **or closes the socket at once**:
+   both mean accepted. It reboots in station mode and joins the network in ~40 s.
+
+**Key of the config request**: the last 8 characters of the SoftAP SSID, repeated
+twice (`WIFIOVEN-5760` → `VEN-5760VEN-5760`).
+
+**Router requirements**: 2.4 GHz, WPA2, channel ≤ 11 recommended, and a dedicated
+2.4 GHz SSID (no band steering / "Smart Connect").
+
+> **Sources**: key derivation from `CandySecurityUtility.calculateEncriptionKeyForConf` in
+> the decompiled app, implemented by `provision-softap` in
+> [auanasgheps/home-assistant-candy](https://github.com/auanasgheps/home-assistant-candy/tree/appliance-manager)
+> (`appliance-manager` branch).
 
 ---
 
@@ -81,165 +111,163 @@ GET http://<ip>/http-read.json?encrypted=1   →  XOR hex  →  JSON
 ```
 
 Decoded example (oven idle):
+
 ```json
 { "statusForno": {
-    "StatoWiFi": "1",            // 1 = connected (and remote control active)
-    "CodiceErrore": "0",         // error code
+    "StatoWiFi": "1", "CodiceErrore": "0",
     "RecipeId": "NULL", "RecipeStep": "0",
-    "StartStop": "0",            // 0 = stopped, 1 = cooking in progress
-    "Pausa": "1",
-    "SicurezzaBambini": "0",
+    "StartStop": "0", "Pausa": "1", "SicurezzaBambini": "0",
     "Selettore": "1", "Program": "1",
-    "TempSet": "0",              // setpoint, tenths of °C (2200 = 220 °C)
-    "TempSetRaggiunta": "0",
-    "TempRead": "240",           // cavity probe, tenths of °C (keeps the last value when stopped)
+    "TempSet": "0", "TempSetRaggiunta": "0", "TempRead": "240",
     "DelayStart": "0", "TimeProgr": "0", "RemainingTimeProgr": "0",
-    "ora": "16", "min": "48", "sec": "0",   // oven clock
+    "ora": "16", "min": "48", "sec": "0",
     "FWver": "0", "DoorLock": "0",
     "MeatProbe": "0", "MeatProbeTempSet": "0", "MeatProbeTempRead": "0"
 } }
 ```
-- `RemainingTimeProgr = 65535` = idle (observed on other simply-Fi ovens).
-- Depending on firmware, `Program`/`Selettore` arrive with prefixes (`"P1"`/`"S0"`) or as bare
-  integers — parse defensively.
+
+All values are strings.
+
+| Field | Meaning |
+|---|---|
+| `StartStop` | `1` = cooking, `0` = stopped |
+| `Selettore` / `Program` | Current mode (codes per model, see [Oven models](models/README.md)); `1`/`1` = off |
+| `TempSet` | Setpoint in tenths of °C (`2200` = 220 °C), or level × 10 for level-based modes |
+| `TempSetRaggiunta` | `1` once the setpoint is reached |
+| `TempRead` | Cavity temperature in tenths of °C (keeps its last value when stopped) |
+| `DelayStart` | Remaining delayed-start time, in minutes (counts down) |
+| `TimeProgr` / `RemainingTimeProgr` | Programmed / remaining cooking duration; `65535` = no duration set |
+| `DoorLock` | `1` = door locked (pyrolysis) |
+| `StatoWiFi` | `1` = connected with remote control enabled |
+| `CodiceErrore` | Error code (`0` = none) |
+| `ora` / `min` / `sec` | Oven clock |
+| `FWver` | Firmware version: selects the `TimeProgr` unit (§ 5) |
+| `Pausa`, `SicurezzaBambini`, `MeatProbe*`, `RecipeId`, `RecipeStep` | Pause, child lock, meat probe, recipe (read-only) |
+
+Depending on the firmware, `Selettore` / `Program` arrive as bare integers or with a
+prefix (`"S0"`, `"P1"`): parse defensively.
+
+> **Sources**: status dumps of other ovens in
+> [ofalvai#9](https://github.com/ofalvai/home-assistant-candy/issues/9),
+> [#35](https://github.com/ofalvai/home-assistant-candy/issues/35),
+> [#309](https://github.com/ofalvai/home-assistant-candy/issues/309) and
+> [discussion #279](https://github.com/ofalvai/home-assistant-candy/discussions/279).
 
 ---
 
 ## 5. Writing — `/http-write.json`
 
 ```
-GET http://<ip>/http-write.json?encrypted=1&data=<XOR hex of the plaintext frame>
+GET http://<ip>/http-write.json?encrypted=1&data=<XOR hex of the frame>
 ```
 
-### Frames validated on RFZ7970IN-E
+A frame is a query string starting with `Write=1`:
 
-| Action | Plaintext frame |
-|---|---|
-| **Start cooking** (convection, 220 °C default) | `Write=1&Selettore=3&Program=7&TimeProgr=30&RecipeId=NULL&RecipeStep=0&StartStop=1` |
-| **Start cooking at custom temp** (convection 180 °C) ✅ | `Write=1&Selettore=3&Program=7&TempSet=1800&TimeProgr=30&RecipeId=NULL&RecipeStep=0&StartStop=1` |
-| **Delayed start** (T+5 min, minutes) ✅ | same frame + `&DelayStart=5` (unit: minute, countdown visible in the status) |
-| **Cooking duration** (2 min) ✅ | `TimeProgr=120` in the start frame (unit: **second**; auto-stop verified, RemainingTimeProgr reported) |
-| **Change temp mid-cooking** ✅ | `Write=1&TempSet=2000` (short frame, TempSet alone) |
-| **Pre-set temp while idle** (applied at the next start) ✅ | `Write=1&TempSet=1800` then a start frame **without** TempSet |
-| **Stop** | `Write=1&StartStop=0` |
+```
+Write=1&<field>=<value>&<field>=<value>…
+```
 
-### Custom TempSet — ✅ SOLVED (Nov 29, first public demonstration)
+### Write fields
 
-`TempSet` is written in **tenths of °C** (`TempSet=1800` = 180 °C) and works in 3 tested ways:
-1. **In the start frame** (94 characters, under the URL limit) → the oven starts directly
-   at the setpoint (verified: TempSet=1800 persists in the status, TempRead actually climbs).
-2. **During a cooking cycle**, short frame `Write=1&TempSet=<value>` alone → the setpoint
-   changes on the fly.
-3. **While idle**: the write is **invisible when reading back** (status shows `TempSet=0`) but the
-   value latches in the firmware — at the next start **without** TempSet in the frame, the oven uses
-   the latched value (1800 instead of the convection default of 2200).
-   ⚠️ consequence: always send TempSet explicitly in the start frame for deterministic
-   behavior, otherwise an old latched value may resurface.
-- On **stop**, `TempSet` falls back to 0 when read.
-- `TempSetRaggiunta` turns to 1 when the setpoint is reached (to be confirmed over a full heat-up).
+This is the closed list of writable fields; every other status field is read-only.
 
-Details validated experimentally:
-- **`encrypted=0` in plaintext → always `{"response":"BAD REQUEST"}`**: write only when encrypted.
-- **`{"response":"SUCCESS"}` proves nothing**: the firmware acks everything then silently ignores
-  what it does not recognize. → **always re-read** `/http-read.json` after each write.
-- **Long frames (~≥ 120 characters) → connection refused / empty response**:
-  keep frames short (the embedded HTTP server has a URL length limit).
-- While idle, only `TempSet` (invisible but latched, see above) is accepted;
-  never `StartStop`/`TimeProgr`/`Program` alone: the start is only accepted in a
-  **complete and recognized frame**.
+| Field | Meaning | Unit / values |
+|---|---|---|
+| `Selettore` | Mode position on the control panel | model-specific code |
+| `Program` | Program code | model-specific code |
+| `TempSet` | Setpoint | tenths of °C, or level × 10 for grill and rotisserie modes |
+| `TimeProgr` | Cooking duration | seconds or minutes depending on the firmware (below) |
+| `DelayStart` | Delayed start | minutes |
+| `RecipeId` / `RecipeStep` | Recipe | `NULL` / `0` outside recipes |
+| `StartStop` | Start or stop | `1` / `0` |
+| `ora` / `min` / `sec` | Clock | sent by the app only when `DelayStart` > 0 |
 
-### Program mapping (RFZ7970IN-E model — ✅ COMPLETE, captured Nov 29)
+`TimeProgr` unit: minutes for interface `el0` with `FWver` ≥ `004A` and for the
+`tad*` / `preco*` / `tft*` interfaces, seconds otherwise. The app always sends it
+(a duration of 0 becomes 18000 s = 5 h).
 
-Method: modes started manually from the control panel (oven in Read mode) while the probe
-polled `statusForno` (timestamped log, copied to `capture_mapping.log`) — the codes below are the
-**ground truth of THIS firmware** (the Rosières APK table and the Candy FCP602XE0 reference
-do NOT match this model; its "food-based" programs come from the cloud).
+The `PrL` / `StL` / `TL` / `TmpLow` / `SL` / `DSL` fields are the aliases for
+double-cavity ovens.
 
-| Selettore | Icon | Program | Mode (control panel label) | Default TempSet | Notes |
-|---|---|---|---|---|---|
-| 2 | <img src="icons/01-eclairage.svg" width="24"> | 2 | Lighting (Éclairage) | — | lamp; does not set StartStop to 1 |
-| 3 | <img src="icons/02-viandes-rouges.svg" width="24"> | 7 | Red meats & game (Viandes rouges gibiers) | 2200 | ✅ also validated remotely (start/stop/custom TempSet) |
-| 4 | <img src="icons/03-viandes-blanches.svg" width="24"> | 9 | White meats & fish (Viandes blanches poissons) | 2100 | ✅ validated remotely (start + stop) |
-| 5 | <img src="icons/04-patisserie-legumes.svg" width="24"> | 24 | Baking & vegetables (Pâtisserie légumes) | 1800 | ✅ validated remotely (start + stop) |
-| 6 | <img src="icons/05-tartes-quiches.svg" width="24"> | 5 | Tarts & quiches (Tartes quiches) | 2100 | |
-| 7 | <img src="icons/06-grill.svg" width="24"> | 16 | Grill | 30 | TempSet = **LEVEL ×10** (30 = level 3; test 10/20/40/50) — confirmed by the APK (`temperatureSteps` + ×10 in `getParameterString`) |
-| 8 | <img src="icons/07-grillees-epaisses.svg" width="24"> | 18 | Thick grilled cuts (Pièces grillées épaisses) | 2000 | |
-| 9 | <img src="icons/08-broche.svg" width="24"> | 19 | Rotisserie items (Pièces à la broche) | 50 | TempSet = **LEVEL ×10** (50 = level 5; the 5 rotisserie variants of an APK model share the same P, only the "temperature"=level changes) |
-| 10 | <img src="icons/09-volumineuses.svg" width="24"> | 20 | Large items (Pièces volumineuses) | 2200 | |
-| 11 | <img src="icons/10-nettoyage.svg" width="24"> | 23 | Cleaning / pyrolysis (Nettoyage) | 4300 | Fixed temp 430 °C; **⚠️ starts as soon as selected on the panel** (StartStop=1 immediately) — do not select casually; remote stop works as long as DoorLock=0 |
-| 12 | <img src="icons/11-decongelation.svg" width="24"> | 11 | Defrost (Décongélation) | 400 | 40 °C |
+> **Sources**: field list and `TimeProgr` branches from `CandyOvenCommand.getParameterString`
+> in the decompiled app; frame grammar from oven traffic sniffed by Craig_McGowan
+> ([post #195](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/195),
+> [post #266](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/266)).
 
-Side behaviors:
-- `Program=1` with `Selettore=3` → restarts the last program (Prog=7): Program=1 = "start last context".
-- Any other (Selettore, Program) pair is **silently rejected** (SUCCESS but nothing happens).
-- When idle the status returns to Sel=1 Prog=1 (off); after the lamp: Sel=2 Prog=2.
+### Commands
 
-References NOT applicable to this model (kept for comparison):
-- Candy FCP602XE0: P1/S0=Idle, P2/S1=Lamp, P3/S2=Defrost, P7/S3=Convection,
-  P17/S4=Cook Light, P5/S5=Sole, P6/S6=Conventional, P8/S7=Grill, P18/S8=Pizza.
-- Rosières APK v2.9.1 table (`/tmp/apkdig/`): S2/P9 defrost, S3/P14 keep warm, S4/P4 natural convection,
-  S5/P6 fan-assisted, S6/P3 sole+fan, S7/P11 grill, S8/P13 rotisserie, S9/P10 pyro — rejected by this firmware.
+**Start** a mode:
 
-### Write fields — closed list (verified in the APK smali, `getParameterString`)
-`Selettore`, `Program`, `TempSet` (×10; **or LEVEL ×10** for level-based modes: grill,
-rotisserie), `TimeProgr` (seconds on our unit), `DelayStart` (minutes), `RecipeId`,
-`RecipeStep`, `StartStop` — plus `ora`/`min`/`sec` (clock) sent only when `DelayStart>0`.
-Stop = `StartStop=0` (add `&RecipeId=NULL&RecipeStep=0` for a recipe).
-Everything else (`MeatProbe*`, `Pausa`, `DoorLock`, `SicurezzaBambini`…) is **read-only**.
-The `PrL`/`StL`/`TL`/`TmpLow`/`SL`/`DSL` fields are the double-cavity aliases — out of scope here.
+```
+Write=1&Selettore=<S>&Program=<P>&TempSet=<tenths>&TimeProgr=<duration>&DelayStart=<min>&RecipeId=NULL&RecipeStep=0&StartStop=1
+```
 
-### Hidden programs
-The full catalog (ECO, PIZZA, MEAT, FISH, VEGETABLES, PAELLA, MASTERBAKE, MULTILEVEL,
-SUPERGRILL, HYDROEASY, LEAVENING, LOW_TEMPERATURE_COOKING, COOK_LIGHT, rotisserie 1-5,
-and a diagnostic mode `OV_PROG_CALIBRATION`) is **downloaded from the cloud at pairing time** —
-the `Program` code is specific to each model and cannot be found in the APK. Dead cloud =
-the only accessible modes are those printed on the control panel (the 11 above).
-`Selettore` = physical position (consistent across models); `Program` = internal cloud code.
+`TempSet` and `DelayStart` are optional; without `TempSet`, the oven uses the mode's
+default (or a value latched earlier, see below).
 
-### Unsolved (to date, by anyone in the community)
-- ~~Delayed start~~ → **SOLVED Nov 29**: `DelayStart=<minutes>` (unit = **minute**,
-  verified: DelayStart=5 → start at T+279 s, countdown visible in the status's
-  `DelayStart` field 5→4→3→2→1, then `StartStop=1` and `DelayStart` falls back to 0).
-  Include it in the start frame; can be cancelled with `Write=1&StartStop=0`.
-- ~~Cooking duration~~ → **SOLVED Nov 29: `TimeProgr` in SECONDS** (the unit depends on the
-  firmware per the APK — `FWver=0` on our unit = the "seconds" branch). Verified:
-  `TimeProgr=120` → spontaneous auto-stop at T+83 s, `TimeProgr`/`RemainingTimeProgr`
-  correctly reported when read back (120/60) during cooking.
-  ⚠️ Short values (< ~60 s ?) are silently ignored (TimeProgr=30 and 2 never triggered
-  an auto-stop). During a cooking session started in "minutes", the fields stayed at 0:
-  the duration simply was not accepted.
-  Source: `CandyOvenCommand.getParameterString()` in the APK — `TimeProgr` sent
-  always (duration 0 → default 18000 s = 5 h); minutes branch only for interfaceType
-  `el0` with FWver ≥ `004A` / `tad*` / `preco*` / `tft*`.
-  `RemainingTimeProgr=65535` (NO_TIME_SET) on other firmwares.
-- Decisive lead: **capture the frames of the official app** (Rosières E-Picurien / Candy simply-Fi) —
-  MITM (the traffic is XORed with a key we know) or `adb logcat`.
+**Stop**:
+
+```
+Write=1&StartStop=0
+```
+
+Add `&RecipeId=NULL&RecipeStep=0` to stop a recipe.
+
+**Change the setpoint** while cooking:
+
+```
+Write=1&TempSet=<tenths>
+```
+
+### Firmware behaviors
+
+- **`SUCCESS` does not mean applied.** The firmware acknowledges every frame and
+  silently ignores what it does not recognize (unknown `Selettore` / `Program`
+  pair, wrong state, door open…). Always re-read `/http-read.json` after a write.
+- **A start needs a complete, recognized frame.** `StartStop`, `Program` or
+  `TimeProgr` alone are ignored.
+- **`TempSet` latches while idle.** Sent alone while the oven is off, it reads back
+  as `0` but is used by the next start that has no `TempSet`. Always send `TempSet`
+  in the start frame to get a predictable result.
+- **Frame length limit.** Frames of about 120 characters or more get a refused
+  connection or an empty response: keep them short.
+- **Very short durations are ignored.** `TimeProgr` below ~60 s does not trigger
+  an auto-stop.
+- **Remote control must be enabled** on the panel (On mode, § 6); in Read mode,
+  writes are refused.
+
+### Program codes
+
+`Selettore` / `Program` pairs depend on the model and firmware, and the
+"food-based" programs come from the cloud: see [Oven models](models/README.md).
 
 ---
 
-## 6. Control panel modes (EXTRA menu → `<`/`>`)
+## 6. Control panel Wi-Fi modes (EXTRA menu → `<`/`>`)
 
 | Mode | Behavior | Wi-Fi icon |
 |---|---|---|
-| **Off** | No app control | off |
-| **On** | Wi-Fi enabled, **the app controls everything** (cooking impossible from the panel); power-on only from the app | **steady** |
-| **Reset** | Pairing (5 min) | blinking |
-| **Read** | Status only, no control | 1 s on / 3 s off |
-
-Manual details: after connection, default cooking duration = 5 h (changeable).
-In On mode, you can turn the oven off from the panel but not back on.
+| **Off** | No remote access | off |
+| **On** | Remote control enabled: cooking can only be started remotely; the panel can still turn the oven off | **steady** |
+| **Reset** | Pairing (5 min, § 3) | blinking |
+| **Read** | Status only: remote reads work, writes are refused, the panel controls the oven | 1 s on / 3 s off |
 
 ---
 
 ## 7. Tools & references
 
-- `auanasgheps/home-assistant-candy` (`appliance-manager` branch) → `tools/appliance_manager.py`
+- [auanasgheps/home-assistant-candy](https://github.com/auanasgheps/home-assistant-candy/tree/appliance-manager) (`appliance-manager` branch) → `tools/appliance_manager.py`
   : provision-softap (encrypted, protocol from the decompiled APK), wizard, cloud-list/add/remove.
-- `bigmoby/home-assistant-candy` → HA integration + `tools/simplyfi.py`
-  (`read/getkey/inspect/remote/stats/write`, XOR key as argument).
-- `ofalvai/home-assistant-candy` → read-only (supported ovens; handles plain JSON
-  despite `encrypted=1`, see issue #35).
-- `dandwhelan/candy-hoover-local` → `PROTOCOL.md` (field names per family) + `extract_programs.py`.
-- HA community thread "Dishwasher - Candy simply FI - CDI 6015 WiFi" (id 136543),
-  posts #112 (dzamlo's method), #114/#118 (TempSet failures), #139, #195/#266 (oven frames sniffed by Craig_McGowan).
+- [bigmoby/home-assistant-candy](https://github.com/bigmoby/home-assistant-candy) → HA integration + `tools/simplyfi.py`
+  (`read/getkey/inspect/remote/stats/write`, XOR key as argument); v2.1.0 is vendored in `tools/`.
+- [MelvinGr/CandySimplyFi-tool](https://github.com/MelvinGr/CandySimplyFi-tool) → original C++ tool: XOR decryption and key recovery (`getkey`).
+- [ofalvai/home-assistant-candy](https://github.com/ofalvai/home-assistant-candy) → read-only (supported ovens; handles plain JSON
+  despite `encrypted=1`, see [issue #35](https://github.com/ofalvai/home-assistant-candy/issues/35)).
+- [dandwhelan/candy-hoover-local](https://github.com/dandwhelan/candy-hoover-local) → `PROTOCOL.md` (field names per family) + `extract_programs.py`.
+- HA community thread ["Dishwasher - Candy simply FI - CDI 6015 WiFi"](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543) (id 136543),
+  posts [#112](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/112) (dzamlo's method), [#114](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/114)/[#118](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/118) (TempSet failures),
+  [#139](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/139) (plaintext writes → BAD REQUEST), [#195](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/195)/[#266](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/266) (oven frames sniffed by Craig_McGowan).
+- Decompiled app: Rosières E-Picurien APK v2.9.1, a rebrand of the Candy simply-Fi app
+  ([`it.candy.simplyfi`](https://play.google.com/store/apps/details?id=it.candy.simplyfi)) →
+  `CandySecurityUtility`, `CandyOvenCommand.getParameterString`, `assets/candy_database.sql`.
 - HF-LPB100 manual (hi-flying.com): AT commands, web interface, STA/AP modes.

@@ -1,0 +1,76 @@
+---
+// Client-side Mermaid diagram that follows Starlight's light/dark theme.
+// Usage in MDX: <Mermaid code={`flowchart LR ...`} />
+interface Props {
+	code: string;
+	label?: string;
+}
+const { code, label } = Astro.props;
+---
+
+<figure class="mermaid-diagram not-content" data-code={code} role="img" aria-label={label}>
+	<pre>{code}</pre>
+</figure>
+
+<script>
+	import mermaid from 'mermaid';
+
+	// Palette matching the logo / accent colors in src/styles/theme.css.
+	const palettes = {
+		light: {
+			background: '#ffffff',
+			primaryColor: '#ffedd5',
+			primaryBorderColor: '#c2410c',
+			primaryTextColor: '#1c1917',
+			lineColor: '#9a3412',
+			edgeLabelBackground: '#ffffff',
+		},
+		dark: {
+			background: '#17181c',
+			primaryColor: '#431407',
+			primaryBorderColor: '#ea580c',
+			primaryTextColor: '#fed7aa',
+			lineColor: '#fb923c',
+			edgeLabelBackground: '#17181c',
+		},
+	};
+
+	let run = 0;
+	async function render() {
+		const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+		mermaid.initialize({
+			startOnLoad: false,
+			theme: 'base',
+			themeVariables: { ...palettes[theme], fontFamily: 'inherit', fontSize: '15px' },
+		});
+		run++;
+		const figures = document.querySelectorAll<HTMLElement>('.mermaid-diagram');
+		for (const [i, el] of figures.entries()) {
+			const { svg } = await mermaid.render(`mermaid-${run}-${i}`, el.dataset.code ?? '');
+			el.innerHTML = svg;
+		}
+	}
+
+	render();
+	// Re-render when the user switches between light and dark.
+	new MutationObserver(render).observe(document.documentElement, {
+		attributes: true,
+		attributeFilter: ['data-theme'],
+	});
+</script>
+
+<style>
+	.mermaid-diagram {
+		margin: 2rem 0;
+		display: flex;
+		justify-content: center;
+		overflow-x: auto;
+	}
+	.mermaid-diagram :global(svg) {
+		max-width: 100%;
+		height: auto;
+	}
+	.mermaid-diagram pre {
+		visibility: hidden;
+	}
+</style>
