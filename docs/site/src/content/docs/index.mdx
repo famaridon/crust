@@ -21,6 +21,7 @@ hero:
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
+import Mermaid from '../../components/Mermaid.astro';
 
 ## Why crust?
 
@@ -59,12 +60,21 @@ Home Assistant over MQTT. No cloud, no app and no account are involved.
 	</Card>
 </CardGrid>
 
-```
-┌──────────────┐  HTTP (XOR simply-Fi)  ┌─────────┐   MQTT   ┌──────────┐      ┌────────────────┐
-│ Rosières oven│◄──────────────────────►│  crust  │◄────────►│  Broker  │◄────►│ Home Assistant │
-│  RFZ7970IN-E │  /http-read.json       │ (Rust)  │          │(Mosquitto)      │  (discovery)   │
-└──────────────┘  /http-write.json      └─────────┘          └──────────┘      └────────────────┘
-```
+## How it fits together
+
+<Mermaid
+	label="crust polls the oven over HTTP and talks to Home Assistant through the MQTT broker"
+	code={`flowchart LR
+  oven["<b>Rosières oven</b><br/>RFZ7970IN-E<br/><i>HF-LPB100 Wi-Fi</i>"]
+  crust["<b>crust</b><br/>Rust bridge"]
+  broker["<b>MQTT broker</b><br/>Mosquitto"]
+  ha["<b>Home Assistant</b><br/>MQTT discovery"]
+  oven <-- "HTTP GET · XOR simply-Fi<br/>/http-read.json<br/>/http-write.json" --> crust
+  crust <-- "MQTT<br/>status · commands" --> broker
+  broker <--> ha`}
+/>
+
+crust only opens **outbound** connections: HTTP to the oven, TCP to the broker.
 
 crust builds on public work by the Candy / Hoover / Rosières community. The
 [Sources & credits](/crust/credits/) page says who found what.

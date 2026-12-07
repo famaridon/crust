@@ -16,12 +16,15 @@ Documentation site: <https://famaridon.github.io/crust/> (sources in [`docs/site
 
 ## Diagram
 
-```
-┌──────────────┐  HTTP (XOR simply-Fi)  ┌─────────────┐   MQTT   ┌──────────┐      ┌────────────────┐
-│ Rosières oven│◄──────────────────────►│  crust │◄────────►│  Broker  │◄────►│ Home Assistant │
-│  RFZ7970IN-E │  /http-read.json       │   (Rust)     │          │ (Mosquitto)      │  (discovery)   │
-└──────────────┘  /http-write.json      └─────────────┘          └──────────┘      └────────────────┘
-                 192.168.2.11:80                    1883
+```mermaid
+flowchart LR
+  oven["<b>Rosières oven</b><br/>RFZ7970IN-E<br/><i>HF-LPB100 Wi-Fi</i>"]
+  crust["<b>crust</b><br/>Rust bridge"]
+  broker["<b>MQTT broker</b><br/>Mosquitto"]
+  ha["<b>Home Assistant</b><br/>MQTT discovery"]
+  oven <-- "HTTP GET · XOR simply-Fi<br/>/http-read.json<br/>/http-write.json" --> crust
+  crust <-- "MQTT<br/>status · commands" --> broker
+  broker <--> ha
 ```
 
 The bridge only **initiates** outbound connections (HTTP to the oven,
