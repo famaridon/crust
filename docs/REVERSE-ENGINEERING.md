@@ -1,8 +1,9 @@
 # Reverse engineering a Candy / Rosières simply-Fi oven — methodology
 
-> How we got full local control of the **Rosières RFZ7970IN-E** oven (2025-2026),
-> and how to repeat the process on another simply-Fi appliance (Candy, Hoover, Rosières).
-> Results and technical reference: see `protocol.md` and `notes-four-rosieres.md`.
+> The story of how the [protocol](protocol.md) was traced on a **Rosières RFZ7970IN-E**
+> oven, phase by phase, and how to repeat it on another simply-Fi appliance (Candy, Hoover,
+> Rosières). Each test and its evidence is recorded in the [validation log](VALIDATION-LOG.md);
+> the resulting program codes are in [Oven models](models/README.md).
 
 ## 0. Starting assumptions
 
@@ -14,11 +15,14 @@
 - The existing Home Assistant integrations are **read-only for ovens**:
   all control must be discovered by yourself.
 
-## 1. Phase 1 — Wi-Fi reconnection without the app (see protocol.md § 3)
+## 1. Phase 1 — Wi-Fi reconnection without the app
+
+Resulting procedure: [protocol § 3](protocol.md#3-wi-fi-provisioning-local-no-app-or-cloud).
 
 1. Pairing mode from the control panel (EXTRA → RESET → SELECT) → open SoftAP `WIFIOVEN-xxxx`.
 2. The XOR key of the config frame = **last 8 characters of the SoftAP SSID repeated ×2**
-   (discovered in the decompiled APK code, `CandySecurityUtility.calculateEncriptionKeyForConf`).
+   (discovered in the decompiled APK code, `CandySecurityUtility.calculateEncriptionKeyForConf`;
+   implemented by [auanasgheps/home-assistant-candy](https://github.com/auanasgheps/home-assistant-candy/tree/appliance-manager), `appliance-manager` branch).
 3. Push `NTW_MODE=3&SSID=...&PASSWORD=...&ENCRYPT_KEY=0000000000000000` encrypted to
    `http://192.168.0.1/http-config.json`.
 4. **Key trick: `ENCRYPT_KEY=0000000000000000`** → all future responses are XOR 0x30,
@@ -29,12 +33,12 @@
 - Poll `http-read.json` (never more than one request per 15-25 s: the module crashes otherwise).
 - Identify the field semantics: `TempRead`/`TempSet` in tenths of °C,
   `StartStop`, `Selettore`/`Program`, `RemainingTimeProgr=65535`=idle, etc.
-- Cross-check with public dumps (issues ofalvai #9/#35/#309, discussion #279) for the
+- Cross-check with public dumps (ofalvai issues [#9](https://github.com/ofalvai/home-assistant-candy/issues/9)/[#35](https://github.com/ofalvai/home-assistant-candy/issues/35)/[#309](https://github.com/ofalvai/home-assistant-candy/issues/309), [discussion #279](https://github.com/ofalvai/home-assistant-candy/discussions/279)) for the
   values of other firmwares — useful but **never decisive**: every model differs.
 
 ## 3. Phase 3 — Writing: general method
 
-1. Start from the frames published by the community (HA thread 136543, posts #195/#266) as
+1. Start from the frames published by the community ([HA thread 136543](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543), posts [#195](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/195)/[#266](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/266) by Craig_McGowan) as
    a **candidate grammar**, not as truth: `Write=1&Selettore=<S>&Program=<P>&TimeProgr=<min>&RecipeId=NULL&RecipeStep=0&StartStop=1`.
 2. Test **encrypted only** (`encrypted=1&data=<XOR hex>`; plaintext returns BAD REQUEST).
 3. Golden rule: **`{"response":"SUCCESS"}` proves nothing** — the firmware acks everything then
@@ -44,7 +48,8 @@
    while idle whereas `Program`/`StartStop` alone were ignored).
 
 ### The TempSet discovery (thought impossible by the community)
-- Publicly documented failure: TempSet in an **invalid** frame → SUCCESS but nothing happens.
+- Publicly documented failure: TempSet in an **invalid** frame → SUCCESS but nothing happens
+  ([post #114](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/114), [post #118](https://community.home-assistant.io/t/dishwasher-candy-simply-fi-cdi-6015-wifi/136543/118)).
 - What worked: TempSet **inside a valid start frame**, or alone **during** a
   cooking cycle, or latched while idle before a start. Lesson: **test each parameter by
   combining it with an already-validated frame**, not by itself.
@@ -108,7 +113,7 @@ Stop   : Write=1&StartStop=0
 
 | File | Role |
 |---|---|
-| `tools/simplyfi.py` | read/write/stats (bigmoby v2.1.0, copied here to survive /tmp) |
+| `tools/simplyfi.py` | read/write/stats ([bigmoby](https://github.com/bigmoby/home-assistant-candy) v2.1.0, after [MelvinGr's tool](https://github.com/MelvinGr/CandySimplyFi-tool); copied here to survive /tmp) |
 | `docs/scripts/sel_probe.sh` | mapping probe (timestamped polling of status changes) |
 | `docs/scripts/sweep_programs.sh` / `2` / `3` | sweeps of (Selettore:Program) pairs with auto stop |
 | `docs/scripts/sweep_cold.sh` | sweep after cool-down (< 45 °C) |
@@ -122,4 +127,7 @@ Stop   : Write=1&StartStop=0
 - Remote start/stop ✅ (never publicly demonstrated for an oven at that date)
 - Remote selection of the 11 cooking modes ✅
 - **Remote custom temperature ✅** (thought impossible by the community)
-- Remaining: delayed start (DelayStart), TimeProgr, pyrolysis — to explore with the same methods.
+- Delayed start (`DelayStart`, minutes) and cooking duration (`TimeProgr`, seconds on this firmware) ✅
+- Pyrolysis code captured from the panel ✅
+
+The evidence for each point, and what is still open, is in the [validation log](VALIDATION-LOG.md).

@@ -1,4 +1,4 @@
-//! Program -> human-readable name mapping (validated on RFZ7970IN-E, see protocol.md).
+//! Program -> human-readable name mapping (validated on RFZ7970IN-E, see docs/models/RFZ7970IN-E.md).
 //!
 //! These strings are Home Assistant display labels. The original labels printed on the
 //! oven's control panel are French: 1=Dernier programme, 2=Éclairage, 7=Viandes rouges gibiers,

@@ -1,15 +1,31 @@
-# Installing crust on a Raspberry Pi 2 Model B (Alpine Linux)
+# Deploying crust on a Raspberry Pi (Alpine Linux)
 
 crust ships as a **single static binary** (musl, no dependency, ~2 MB) and runs
 as an OpenRC service. No Docker, no Rust toolchain on the Pi.
 
-| Pi | Alpine image | crust binary |
+| Pi | Alpine architecture | crust binary |
 |---|---|---|
-| Pi 2 Model B (v1.1 / v1.2) | `alpine-rpi-<ver>-armv7.tar.gz` | `crust-armv7-unknown-linux-musleabihf` |
-| Pi 3 / 4 / 5 on 32-bit Alpine | `armv7` or `armhf` | `crust-armv7-unknown-linux-musleabihf` |
-| Pi 3 / 4 / 5 on 64-bit Alpine | `aarch64` | `crust-aarch64-unknown-linux-musl` |
+| Pi 2 Model B (v1.1 / v1.2) | `armv7` | `crust-armv7-unknown-linux-musleabihf` |
+| Pi 3 / 4 / 5, 32-bit Alpine | `armv7` / `armhf` | `crust-armv7-unknown-linux-musleabihf` |
+| Pi 3 / 4 / 5, 64-bit Alpine | `aarch64` | `crust-aarch64-unknown-linux-musl` |
 
-The rest of this guide assumes a Pi 2 B with the `armv7` image.
+The examples below use the `armv7` binary (Pi 2 B).
+
+## Prerequisites
+
+A Raspberry Pi already running Alpine Linux, reachable over SSH. Installing
+Alpine itself is out of scope: see the
+[Alpine wiki — Raspberry Pi](https://wiki.alpinelinux.org/wiki/Raspberry_Pi).
+For this use, we recommend:
+
+- **diskless mode**: the system runs from RAM, which spares the SD card and
+  survives power cuts; changes are saved with
+  [`lbu`](https://wiki.alpinelinux.org/wiki/Alpine_local_backup) (used below);
+- **NTP** (`chrony`): the Pi has no real-time clock, and logs need correct timestamps;
+- `openssh`.
+
+> In diskless mode, **only what `lbu` saves survives a reboot**: all of `/etc` by
+> default, plus the paths you `lbu include`. Step 3 covers the binary.
 
 > **Network placement**: the Pi must sit on the **same L2 segment as the
 > oven** (house segment, e.g. `192.168.2.x`) so that `OVEN_MAC` relocation can
@@ -41,35 +57,7 @@ cargo build --release --target armv7-unknown-linux-musleabihf
 scp target/armv7-unknown-linux-musleabihf/release/crust root@<pi-ip>:/tmp/crust
 ```
 
-## 2. Install Alpine on the SD card
-
-1. Download `alpine-rpi-<ver>-armv7.tar.gz` from
-   <https://alpinelinux.org/downloads/> (section *Raspberry Pi*).
-2. Format the SD card with **one FAT32 partition** (MBR, bootable flag), then
-   extract the tarball at its root:
-   ```sh
-   tar -xzf alpine-rpi-*-armv7.tar.gz -C /path/to/sdcard
-   ```
-3. Boot the Pi with a screen and keyboard (or use a headless overlay such as
-   [`headless.apkovl.tar.gz`](https://github.com/macmpi/alpine-linux-headless-bootstrap)
-   placed at the root of the card to get SSH right away).
-4. Log in as `root` (no password) and run:
-   ```sh
-   setup-alpine
-   ```
-   Recommended answers:
-   - network: `eth0`, DHCP (or static IP in the house segment);
-   - NTP: `chrony` (the Pi has no RTC: correct log timestamps need NTP);
-   - SSH: `openssh`;
-   - disk: **`none`** → *diskless* mode. The system runs from RAM, which is
-     gentle on the SD card and survives power cuts. Store configs on
-     `mmcblk0` and the apk cache on `/media/mmcblk0p1/cache`.
-5. Save once: `lbu commit -d`.
-
-> In diskless mode, **only what `lbu` saves survives a reboot** (all of `/etc`
-> by default, plus the paths you `lbu include`). Step 4 covers the binary.
-
-## 3. Install crust
+## 2. Install crust
 
 ```sh
 # Binary
@@ -101,12 +89,12 @@ chmod 0600 /etc/conf.d/crust   # may hold the MQTT password
 vi /etc/conf.d/crust           # set OVEN_HOST, OVEN_MAC, MQTT_*...
 ```
 
-Configuration variables are the same as in the README
-(*Configuration* table); in `/etc/conf.d/crust` they must be **`export`ed**.
+Configuration variables are listed in the README (*Configuration* table);
+in `/etc/conf.d/crust` they must be **`export`ed**.
 Find the oven's MAC with `cat /proc/net/arp` once the Pi has talked to it
 (e.g. `ping -c1 <oven-ip>`).
 
-## 4. Enable, start, persist
+## 3. Enable, start, persist
 
 ```sh
 rc-update add crust default
@@ -121,7 +109,7 @@ lbu status       # must print nothing pending
 
 Reboot once (`reboot`) and check that the service comes back up by itself.
 
-## 5. Logs
+## 4. Logs
 
 The service sends crust's output (stderr) to syslog under the `crust` tag.
 With busybox `syslogd` (Alpine default) logs live in a **RAM ring buffer**,
@@ -138,7 +126,7 @@ To change the level, edit `RUST_LOG` in `/etc/conf.d/crust`, then
 On the Home Assistant side, the `four/oven/avail` topic switches to `online`
 as soon as the bridge has connected to the broker.
 
-## 6. Update
+## 5. Update
 
 ```sh
 install -m 0755 /tmp/crust /usr/local/bin/crust
